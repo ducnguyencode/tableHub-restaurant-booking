@@ -9,6 +9,7 @@ import com.dto.auth.RegisterRequest;
 import com.entities.User;
 import com.repositories.UserRepository;
 import com.security.JwtService;
+import com.security.PasswordPolicy;
 import com.services.device.UserDeviceService;
 import com.services.user.UserService;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -41,6 +42,7 @@ public class AuthService {
 
     @Transactional
     public AuthResponse register(RegisterRequest request) {
+        PasswordPolicy.requireFitsBcrypt(request.password());
         String email = normalize(request.email());
         if (users.existsByEmail(email)) {
             throw ApiException.conflict("EMAIL_TAKEN", "Email is already registered");
@@ -60,7 +62,8 @@ public class AuthService {
     @Transactional
     public AuthResponse login(LoginRequest request) {
         User user = users.findByEmail(normalize(request.email()))
-            .filter(u -> encoder.matches(request.password(), u.getPasswordHash()))
+            .filter(u -> PasswordPolicy.fitsBcrypt(request.password())
+                && encoder.matches(request.password(), u.getPasswordHash()))
             .orElseThrow(() -> ApiException.unauthorized("BAD_CREDENTIALS", "Email or password is incorrect"));
         if (!"ACTIVE".equalsIgnoreCase(user.getStatus())) {
             throw ApiException.forbidden("ACCOUNT_LOCKED", "This account has been locked");

@@ -7,11 +7,9 @@ import com.security.MemberRole;
 import com.security.RestaurantSecurityGuard;
 import com.services.operations.port.RestaurantAccessPort;
 import jakarta.persistence.EntityManager;
-import org.springframework.context.annotation.Primary;
 import org.springframework.stereotype.Component;
 
 @Component
-@Primary
 public class RestaurantAccessPortImpl implements RestaurantAccessPort {
 
     private final EntityManager entityManager;
