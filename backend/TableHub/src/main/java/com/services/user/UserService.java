@@ -7,6 +7,7 @@ import com.dto.me.UpdateProfileRequest;
 import com.entities.User;
 import com.repositories.RestaurantMembershipRepository;
 import com.repositories.UserRepository;
+import com.security.PasswordPolicy;
 import com.services.auth.RefreshTokenService;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
@@ -53,8 +54,10 @@ public class UserService {
 
     @Transactional
     public void changePassword(Long userId, ChangePasswordRequest request) {
+        PasswordPolicy.requireFitsBcrypt(request.newPassword());
         User user = load(userId);
-        if (!encoder.matches(request.currentPassword(), user.getPasswordHash())) {
+        if (!PasswordPolicy.fitsBcrypt(request.currentPassword())
+            || !encoder.matches(request.currentPassword(), user.getPasswordHash())) {
             throw ApiException.badRequest("WRONG_PASSWORD", "Current password is incorrect");
         }
         user.setPasswordHash(encoder.encode(request.newPassword()));

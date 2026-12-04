@@ -37,6 +37,7 @@ public class SecurityConfig {
         return new BCryptPasswordEncoder();
     }
 
+    // Authentication is done by JwtAuthFilter; this bean only stops Boot from creating a default user.
     @Bean
     public UserDetailsService userDetailsService() {
         return username -> {
@@ -83,33 +84,13 @@ public class SecurityConfig {
         return source;
     }
 
+    // Constant strings only, so no JSON escaping is needed here.
     private static void writeError(HttpServletResponse res, int status, String errorCode, String message)
         throws IOException {
         res.setStatus(status);
         res.setContentType(MediaType.APPLICATION_JSON_VALUE);
         res.setCharacterEncoding("UTF-8");
-        res.getWriter().write("{\"errorCode\":\"" + jsonEscape(errorCode) + "\",\"message\":\""
-            + jsonEscape(message) + "\",\"timestamp\":\"" + AppTime.nowIso() + "\"}");
-    }
-
-    private static String jsonEscape(String value) {
-        StringBuilder sb = new StringBuilder();
-        for (char c : value.toCharArray()) {
-            switch (c) {
-                case '"' -> sb.append("\\\"");
-                case '\\' -> sb.append("\\\\");
-                case '\n' -> sb.append("\\n");
-                case '\r' -> sb.append("\\r");
-                case '\t' -> sb.append("\\t");
-                default -> {
-                    if (c < 0x20) {
-                        sb.append(String.format("\\u%04x", (int) c));
-                    } else {
-                        sb.append(c);
-                    }
-                }
-            }
-        }
-        return sb.toString();
+        res.getWriter().write("{\"errorCode\":\"%s\",\"message\":\"%s\",\"timestamp\":\"%s\"}"
+            .formatted(errorCode, message, AppTime.nowIso()));
     }
 }

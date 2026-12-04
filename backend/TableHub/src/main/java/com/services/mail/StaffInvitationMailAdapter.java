@@ -2,13 +2,11 @@ package com.services.mail;
 
 import com.services.operations.port.NotificationMailPort;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.context.annotation.Primary;
 import org.springframework.stereotype.Component;
 
 import java.util.Map;
 
 @Component
-@Primary
 public class StaffInvitationMailAdapter implements NotificationMailPort {
 
     private final MailService mailService;
