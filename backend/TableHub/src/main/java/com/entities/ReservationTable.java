@@ -33,6 +33,15 @@ public class ReservationTable {
     @Column(name = "restaurant_id", nullable = false)
     private Long restaurantId;
 
+    // Hibernate 7 requires every column in one @JoinColumns to share insertable/updatable.
+    // restaurant_id is written by the field above, so the associations stay read-only
+    // and reservation_id / table_id are written by their own columns.
+    @Column(name = "reservation_id", nullable = false)
+    private Long reservationId;
+
+    @Column(name = "table_id", nullable = false)
+    private Long tableId;
+
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
     @JoinColumns({
         @JoinColumn(
@@ -44,7 +53,9 @@ public class ReservationTable {
         @JoinColumn(
                 name = "reservation_id",
                 referencedColumnName = "id",
-                nullable = false
+                nullable = false,
+                insertable = false,
+                updatable = false
         )
     })
     private Reservation reservation;
@@ -60,7 +71,9 @@ public class ReservationTable {
         @JoinColumn(
                 name = "table_id",
                 referencedColumnName = "id",
-                nullable = false
+                nullable = false,
+                insertable = false,
+                updatable = false
         )
     })
     private DiningTable diningTable;
@@ -81,8 +94,16 @@ public class ReservationTable {
         if (this.assignedAt == null) {
             this.assignedAt = LocalDateTime.now();
         }
-        if (this.restaurantId == null && this.reservation != null) {
-            this.restaurantId = this.reservation.getRestaurantId();
+        if (this.reservation != null) {
+            if (this.reservationId == null) {
+                this.reservationId = this.reservation.getId();
+            }
+            if (this.restaurantId == null) {
+                this.restaurantId = this.reservation.getRestaurantId();
+            }
+        }
+        if (this.tableId == null && this.diningTable != null) {
+            this.tableId = this.diningTable.getId();
         }
     }
 
@@ -108,8 +129,13 @@ public class ReservationTable {
 
     public void setReservation(Reservation reservation) {
         this.reservation = reservation;
-        if (reservation != null && reservation.getRestaurantId() != null) {
-            this.restaurantId = reservation.getRestaurantId();
+        if (reservation != null) {
+            if (reservation.getId() != null) {
+                this.reservationId = reservation.getId();
+            }
+            if (reservation.getRestaurantId() != null) {
+                this.restaurantId = reservation.getRestaurantId();
+            }
         }
     }
 
@@ -119,6 +145,9 @@ public class ReservationTable {
 
     public void setDiningTable(DiningTable diningTable) {
         this.diningTable = diningTable;
+        if (diningTable != null && diningTable.getId() != null) {
+            this.tableId = diningTable.getId();
+        }
     }
 
     public User getAssignedBy() {
