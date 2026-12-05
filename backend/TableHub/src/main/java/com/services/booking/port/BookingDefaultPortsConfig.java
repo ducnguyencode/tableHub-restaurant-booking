@@ -2,6 +2,8 @@ package com.services.booking.port;
 
 import com.services.booking.BookingTime;
 import jakarta.servlet.http.HttpServletRequest;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -13,10 +15,12 @@ import java.util.Optional;
 
 /**
  * Default beans allowing the Booking Engine (K3) to boot and run cleanly
- * before K1 wires the production JWT Security context.
+ * before K1 (Security/WebSocket) and K5 (Finance/Ledger) wire their production implementations.
  */
 @Configuration
 public class BookingDefaultPortsConfig {
+
+    private static final Logger log = LoggerFactory.getLogger(BookingDefaultPortsConfig.class);
 
     public static final String DEV_USER_ID_HEADER = "X-User-Id";
 
@@ -54,6 +58,45 @@ public class BookingDefaultPortsConfig {
                 } catch (NumberFormatException ex) {
                     return Optional.empty();
                 }
+            }
+        };
+    }
+
+    @Bean
+    @ConditionalOnMissingBean(RealtimeBoardEventPort.class)
+    public RealtimeBoardEventPort defaultRealtimeBoardEventPort() {
+        return (restaurantId, eventType, reservationId) -> log.info(
+                "[BoardEventStub] topic=/topic/restaurants/{}/board event={} reservationId={}",
+                restaurantId, eventType, reservationId
+        );
+    }
+
+    @Bean
+    @ConditionalOnMissingBean(ReservationFinancePort.class)
+    public ReservationFinancePort defaultReservationFinancePort() {
+        return new ReservationFinancePort() {
+            @Override
+            public void onReservationCompleted(Long restaurantId, Long reservationId) {
+                log.info("[FinanceStub] Release deposit to ledger for restaurant={} reservation={}",
+                        restaurantId, reservationId);
+            }
+
+            @Override
+            public void onReservationCancelledByRestaurant(Long restaurantId, Long reservationId, String reason) {
+                log.info("[FinanceStub] Trigger 100% deposit refund (restaurant cancelled) restaurant={} reservation={} reason={}",
+                        restaurantId, reservationId, reason);
+            }
+
+            @Override
+            public void onReservationRejected(Long restaurantId, Long reservationId, String reason) {
+                log.info("[FinanceStub] Trigger 100% deposit refund (restaurant rejected) restaurant={} reservation={} reason={}",
+                        restaurantId, reservationId, reason);
+            }
+
+            @Override
+            public void onReservationNoShow(Long restaurantId, Long reservationId) {
+                log.info("[FinanceStub] Forfeit deposit to restaurant ledger (NO_SHOW) restaurant={} reservation={}",
+                        restaurantId, reservationId);
             }
         };
     }

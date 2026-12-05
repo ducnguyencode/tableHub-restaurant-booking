@@ -12,6 +12,8 @@ import java.util.Optional;
 
 public interface BookingDiningTableRepository extends JpaRepository<DiningTable, Long> {
 
+    List<DiningTable> findByRestaurantIdOrderByAreaNameAscTableCodeAsc(Long restaurantId);
+
     List<DiningTable> findByRestaurantIdAndIsActiveTrueOrderByCapacityAscIdAsc(Long restaurantId);
 
     @Query("""
@@ -58,6 +60,24 @@ public interface BookingDiningTableRepository extends JpaRepository<DiningTable,
             nativeQuery = true
     )
     List<DiningTable> findActiveByRestaurantIdAndIdInForUpdateOrderByIdAsc(
+            @Param("restaurantId") Long restaurantId,
+            @Param("tableIds") List<Long> tableIds
+    );
+
+    // Locks both old and new tables in strictly ascending ID order during reassignment (E09),
+    // even if a previously assigned table was later deactivated.
+    @QueryHints(@QueryHint(name = "jakarta.persistence.lock.timeout", value = "3000"))
+    @Query(
+            value = """
+                    SELECT * FROM dining_table
+                    WHERE restaurant_id = :restaurantId
+                      AND id IN (:tableIds)
+                    ORDER BY id ASC
+                    FOR UPDATE
+                    """,
+            nativeQuery = true
+    )
+    List<DiningTable> findByRestaurantIdAndIdInForUpdateOrderByIdAsc(
             @Param("restaurantId") Long restaurantId,
             @Param("tableIds") List<Long> tableIds
     );
