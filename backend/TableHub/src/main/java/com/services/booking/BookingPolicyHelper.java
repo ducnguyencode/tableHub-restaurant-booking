@@ -149,6 +149,17 @@ public class BookingPolicyHelper {
             int guestCount,
             boolean hasPreorderItems
     ) {
+        return evaluateDeposit(restaurant, specialSchedule, customer, guestCount, hasPreorderItems ? 1L : 0L, hasPreorderItems);
+    }
+
+    public DepositEvaluation evaluateDeposit(
+            Restaurant restaurant,
+            SpecialSchedule specialSchedule,
+            User customer,
+            int guestCount,
+            long preorderTotalEstimate,
+            boolean hasPreorderItems
+    ) {
         boolean holidayForceDeposit = specialSchedule != null && specialSchedule.isForceDeposit();
         boolean customerForceDeposit = customer != null
                 && (customer.isForceDepositFlag() || customer.getNoShowCount30d() >= NO_SHOW_FORCE_DEPOSIT_THRESHOLD);
@@ -167,7 +178,7 @@ public class BookingPolicyHelper {
             return new DepositEvaluation(false, 0L, mode);
         }
 
-        long amount = calculateDepositAmount(restaurant, specialSchedule, guestCount);
+        long amount = calculateDepositAmount(restaurant, specialSchedule, guestCount, preorderTotalEstimate);
         if (amount <= 0L) {
             // Forced deposit (holiday or repeat no-show) on a restaurant without configured deposit amount.
             amount = DEFAULT_FORCED_DEPOSIT_PER_GUEST * guestCount;
@@ -178,7 +189,8 @@ public class BookingPolicyHelper {
     private long calculateDepositAmount(
             Restaurant restaurant,
             SpecialSchedule specialSchedule,
-            int guestCount
+            int guestCount,
+            long preorderTotalEstimate
     ) {
         if (specialSchedule != null
                 && specialSchedule.isForceDeposit()
@@ -194,7 +206,9 @@ public class BookingPolicyHelper {
         return switch (normalizeUpper(restaurant.getDepositAmountType())) {
             case "FIXED_ORDER" -> depositValue;
             case "PER_GUEST" -> depositValue * guestCount;
-            case "PREORDER_PERCENT" -> 0L; // Computed from preorder total in P3-T2.
+            case "PREORDER_PERCENT" -> preorderTotalEstimate > 0L
+                    ? Math.round((preorderTotalEstimate * depositValue) / 100.0)
+                    : 0L;
             default -> 0L;
         };
     }

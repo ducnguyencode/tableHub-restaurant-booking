@@ -3,8 +3,10 @@ package com.dto.booking;
 import com.entities.DiningTable;
 import com.entities.Promotion;
 import com.entities.Reservation;
+import com.entities.ReservationItem;
 import com.entities.ReservationTable;
 import com.services.booking.BookingTime;
+import jakarta.validation.Valid;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
@@ -66,6 +68,41 @@ public final class BookingDtos {
     ) {
     }
 
+    public record PreorderItemRequest(
+            @NotNull(message = "Menu item ID is required")
+            Long menuItemId,
+
+            @NotNull(message = "Item quantity is required")
+            @Min(value = 1, message = "Item quantity must be at least 1")
+            Integer quantity,
+
+            @Size(max = 500, message = "Item note must not exceed 500 characters")
+            String itemNote
+    ) {
+    }
+
+    public record PreorderItemSummary(
+            Long id,
+            Long menuItemId,
+            String itemNameSnapshot,
+            long unitPriceSnapshot,
+            int quantity,
+            long lineTotal,
+            String itemNote
+    ) {
+        public static PreorderItemSummary from(ReservationItem item) {
+            return new PreorderItemSummary(
+                    item.getId(),
+                    item.getMenuItem() != null ? item.getMenuItem().getId() : null,
+                    item.getItemNameSnapshot(),
+                    item.getUnitPriceSnapshot(),
+                    item.getQuantity(),
+                    item.getUnitPriceSnapshot() * item.getQuantity(),
+                    item.getItemNote()
+            );
+        }
+    }
+
     public record CreateReservationRequest(
             @NotNull(message = "Restaurant ID is required")
             Long restaurantId,
@@ -88,7 +125,57 @@ public final class BookingDtos {
             Long promotionId,
 
             @Size(max = 1000, message = "Note must not exceed 1000 characters")
+            String note,
+
+            @Valid
+            List<PreorderItemRequest> preorderItems
+    ) {
+        public CreateReservationRequest(
+                Long restaurantId,
+                OffsetDateTime startsAt,
+                Integer guestCount,
+                String contactName,
+                String contactPhone,
+                Long promotionId,
+                String note
+        ) {
+            this(restaurantId, startsAt, guestCount, contactName, contactPhone, promotionId, note, List.of());
+        }
+    }
+
+    public record UpdateReservationRequest(
+            OffsetDateTime startsAt,
+
+            @Min(value = 1, message = "Guest count must be at least 1")
+            Integer guestCount,
+
+            @Size(max = 150, message = "Contact name must not exceed 150 characters")
+            String contactName,
+
+            @Size(max = 20, message = "Contact phone must not exceed 20 characters")
+            String contactPhone,
+
+            Long promotionId,
+
+            Boolean clearPromotion,
+
+            @Size(max = 1000, message = "Note must not exceed 1000 characters")
             String note
+    ) {
+    }
+
+    public record CancelReservationRequest(
+            @Size(max = 500, message = "Cancel reason must not exceed 500 characters")
+            String reason,
+
+            Boolean confirmForfeitDeposit
+    ) {
+    }
+
+    public record CancelReservationResponse(
+            ReservationResponse reservation,
+            boolean freeCancellation,
+            String depositOutcome
     ) {
     }
 
@@ -132,11 +219,21 @@ public final class BookingDtos {
             long preorderTotalEstimate,
             String note,
             List<AssignedTableSummary> assignedTables,
+            List<PreorderItemSummary> preorderItems,
             OffsetDateTime createdAt
     ) {
         public static ReservationResponse from(
                 Reservation reservation,
                 List<ReservationTable> assignedTables,
+                boolean exposeQrToken
+        ) {
+            return from(reservation, assignedTables, List.of(), exposeQrToken);
+        }
+
+        public static ReservationResponse from(
+                Reservation reservation,
+                List<ReservationTable> assignedTables,
+                List<ReservationItem> preorderItems,
                 boolean exposeQrToken
         ) {
             boolean showNote = reservation.getRestaurant() != null
@@ -171,6 +268,7 @@ public final class BookingDtos {
                     reservation.getPreorderTotalEstimate(),
                     reservation.getNote(),
                     assignedTables.stream().map(AssignedTableSummary::from).toList(),
+                    preorderItems == null ? List.of() : preorderItems.stream().map(PreorderItemSummary::from).toList(),
                     BookingTime.toVnOffsetDateTime(reservation.getCreatedAt())
             );
         }
