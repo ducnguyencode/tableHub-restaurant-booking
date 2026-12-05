@@ -18,6 +18,23 @@ public interface ReservationRepository extends JpaRepository<Reservation, Long> 
     // and works identically on both MySQL 8 and MariaDB 11.4+.
     @QueryHints(@QueryHint(name = "jakarta.persistence.lock.timeout", value = "3000"))
     @Query(
+            value = "SELECT * FROM reservation WHERE id = :id FOR UPDATE",
+            nativeQuery = true
+    )
+    Optional<Reservation> findByIdForUpdate(@Param("id") Long id);
+
+    @QueryHints(@QueryHint(name = "jakarta.persistence.lock.timeout", value = "3000"))
+    @Query(
+            value = "SELECT * FROM reservation WHERE id = :id AND customer_id = :customerId FOR UPDATE",
+            nativeQuery = true
+    )
+    Optional<Reservation> findByIdAndCustomerIdForUpdate(
+            @Param("id") Long id,
+            @Param("customerId") Long customerId
+    );
+
+    @QueryHints(@QueryHint(name = "jakarta.persistence.lock.timeout", value = "3000"))
+    @Query(
             value = "SELECT * FROM reservation WHERE id = :id AND restaurant_id = :restaurantId FOR UPDATE",
             nativeQuery = true
     )
@@ -185,6 +202,45 @@ public interface ReservationRepository extends JpaRepository<Reservation, Long> 
             @Param("reqEnd") Date reqEnd,
             @Param("now") Date now
     );
+
+    @Query("""
+            SELECT COUNT(r.id) > 0
+            FROM Reservation r
+            WHERE r.user.id = :customerId
+              AND r.id <> :excludeReservationId
+              AND (
+                  r.status IN ('CONFIRMED', 'CHECKED_IN', 'PENDING_APPROVAL')
+                  OR (r.status = 'PENDING_PAYMENT' AND r.paymentExpiresAt > :now)
+              )
+              AND r.startsAt < :reqEnd
+              AND r.endsAt > :reqStart
+            """)
+    boolean existsOverlappingActiveByCustomerIdExcludingReservation(
+            @Param("customerId") Long customerId,
+            @Param("excludeReservationId") Long excludeReservationId,
+            @Param("reqStart") Date reqStart,
+            @Param("reqEnd") Date reqEnd,
+            @Param("now") Date now
+    );
+
+    @Query("""
+            SELECT r.id
+            FROM Reservation r
+            WHERE r.status = 'PENDING_PAYMENT'
+              AND r.paymentExpiresAt IS NOT NULL
+              AND r.paymentExpiresAt <= :now
+            ORDER BY r.paymentExpiresAt ASC
+            """)
+    List<Long> findExpiredPendingPaymentIds(@Param("now") Date now);
+
+    @Query("""
+            SELECT r.id
+            FROM Reservation r
+            WHERE r.status = 'CONFIRMED'
+              AND r.startsAt <= :cutoffStartsAt
+            ORDER BY r.startsAt ASC
+            """)
+    List<Long> findOverdueConfirmedForAutoNoShowIds(@Param("cutoffStartsAt") Date cutoffStartsAt);
 
     @Query("""
             SELECT r

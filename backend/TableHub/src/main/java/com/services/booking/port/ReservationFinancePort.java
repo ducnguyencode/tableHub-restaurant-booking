@@ -9,7 +9,16 @@ public interface ReservationFinancePort {
 
     void onReservationCancelledByRestaurant(Long restaurantId, Long reservationId, String reason);
 
+    void onReservationCancelledByCustomer(
+            Long restaurantId,
+            Long reservationId,
+            boolean freeCancellation,
+            String reason
+    );
+
     void onReservationRejected(Long restaurantId, Long reservationId, String reason);
 
     void onReservationNoShow(Long restaurantId, Long reservationId);
+
+    void onReservationPaymentExpired(Long restaurantId, Long reservationId);
 }

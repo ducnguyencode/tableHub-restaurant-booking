@@ -88,6 +88,17 @@ public class BookingDefaultPortsConfig {
             }
 
             @Override
+            public void onReservationCancelledByCustomer(
+                    Long restaurantId,
+                    Long reservationId,
+                    boolean freeCancellation,
+                    String reason
+            ) {
+                log.info("[FinanceStub] Customer cancelled restaurant={} reservation={} outcome={} reason={}",
+                        restaurantId, reservationId, freeCancellation ? "REFUND_PENDING" : "FORFEITED", reason);
+            }
+
+            @Override
             public void onReservationRejected(Long restaurantId, Long reservationId, String reason) {
                 log.info("[FinanceStub] Trigger 100% deposit refund (restaurant rejected) restaurant={} reservation={} reason={}",
                         restaurantId, reservationId, reason);
@@ -96,6 +107,12 @@ public class BookingDefaultPortsConfig {
             @Override
             public void onReservationNoShow(Long restaurantId, Long reservationId) {
                 log.info("[FinanceStub] Forfeit deposit to restaurant ledger (NO_SHOW) restaurant={} reservation={}",
+                        restaurantId, reservationId);
+            }
+
+            @Override
+            public void onReservationPaymentExpired(Long restaurantId, Long reservationId) {
+                log.info("[FinanceStub] Mark pending deposit payment EXPIRED for restaurant={} reservation={}",
                         restaurantId, reservationId);
             }
         };
