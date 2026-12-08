@@ -13,8 +13,8 @@ export default function Login() {
     setWorking(true);
     setError('');
     try {
-      await login(Object.fromEntries(new FormData(event.currentTarget)));
-      navigate(location.state?.returnTo || '/management', { replace: true });
+      const session = await login(Object.fromEntries(new FormData(event.currentTarget)));
+      navigate(location.state?.returnTo || (session.platformRole === 'ADMIN' ? '/admin' : '/management'), { replace: true });
     } catch (failure) {
       setError(errorMessage(failure));
     } finally {
