@@ -33,6 +33,9 @@ public class ApiSecurityConfiguration {
             .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
             .authorizeHttpRequests(requests -> requests
                 .requestMatchers("/api/v1/admin", "/api/v1/admin/**").hasRole("ADMIN")
+                .requestMatchers("/api/v1/reservations", "/api/v1/reservations/**",
+                    "/api/v1/me/reservations", "/api/v1/me/reservations/**").hasRole("USER")
+                .requestMatchers("/api/v1/me").authenticated()
                 .anyRequest().permitAll())
             .oauth2ResourceServer(resource -> resource.jwt(jwt -> jwt.jwtAuthenticationConverter(token -> {
                 var identity = sessions.authenticate(token);

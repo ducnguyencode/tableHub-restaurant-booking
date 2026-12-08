@@ -1,28 +1,25 @@
 package com.services.booking.port;
 
 import com.services.booking.BookingTime;
-import jakarta.servlet.http.HttpServletRequest;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
-import org.springframework.web.context.request.RequestContextHolder;
-import org.springframework.web.context.request.ServletRequestAttributes;
+import org.springframework.http.HttpStatus;
+import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken;
 
 import java.time.Clock;
 import java.util.Optional;
 
 /**
- * Default beans allowing the Booking Engine (K3) to boot and run cleanly
- * before K1 (Security/WebSocket) and K5 (Finance/Ledger) wire their production implementations.
+ * Default booking actor, clock, realtime, and finance adapters.
  */
 @Configuration
 public class BookingDefaultPortsConfig {
 
     private static final Logger log = LoggerFactory.getLogger(BookingDefaultPortsConfig.class);
-
-    public static final String DEV_USER_ID_HEADER = "X-User-Id";
 
     @Bean
     @ConditionalOnMissingBean(Clock.class)
@@ -36,28 +33,17 @@ public class BookingDefaultPortsConfig {
         return new BookingActorPort() {
             @Override
             public Long getCurrentUserId() {
-                return resolveUserIdFromHeader().orElse(1L);
+                return getOptionalCurrentUserId().orElseThrow(() ->
+                    new BookingException(HttpStatus.UNAUTHORIZED, "SIGN_IN_REQUIRED", "Please sign in."));
             }
 
             @Override
             public Optional<Long> getOptionalCurrentUserId() {
-                return resolveUserIdFromHeader();
-            }
-
-            private Optional<Long> resolveUserIdFromHeader() {
-                if (!(RequestContextHolder.getRequestAttributes() instanceof ServletRequestAttributes attrs)) {
-                    return Optional.empty();
+                if (SecurityContextHolder.getContext().getAuthentication() instanceof JwtAuthenticationToken jwt
+                        && jwt.isAuthenticated()) {
+                    return Optional.of(Long.parseLong(jwt.getName()));
                 }
-                HttpServletRequest request = attrs.getRequest();
-                String header = request.getHeader(DEV_USER_ID_HEADER);
-                if (header == null || header.isBlank()) {
-                    return Optional.empty();
-                }
-                try {
-                    return Optional.of(Long.parseLong(header.trim()));
-                } catch (NumberFormatException ex) {
-                    return Optional.empty();
-                }
+                return Optional.empty();
             }
         };
     }

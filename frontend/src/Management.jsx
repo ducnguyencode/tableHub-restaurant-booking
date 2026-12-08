@@ -1,6 +1,6 @@
-import { useState } from 'react';
-import { Link, useNavigate, useParams } from 'react-router-dom';
-import { api, errorMessage, payload } from './api';
+import { useState, useSyncExternalStore } from 'react';
+import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
+import { api, errorMessage, getSession, payload, subscribeSession } from './api';
 import { money, offerLabel, useCatalog, weekdays } from './catalog';
 import RestaurantMap from './RestaurantMap';
 
@@ -43,7 +43,7 @@ function readForm(form, fields) {
   }));
 }
 
-function RecordEditor({ title, singular, records, fields, defaults, endpoint, describe, onSaved, deactivation, format, additional }) {
+function RecordEditor({ title, singular, records, fields, defaults, endpoint, describe, onSaved, deactivation, format, additional, editable = true }) {
   const [editing, setEditing] = useState(null);
   const [working, setWorking] = useState(false);
   const [error, setError] = useState('');
@@ -89,7 +89,8 @@ function RecordEditor({ title, singular, records, fields, defaults, endpoint, de
     {records.length > 0 && <ul className="rows editor-rows">{records.map((record) => <li key={record.id}>
       <div>{describe(record)}</div>
       <div className="actions">
-        <button className="secondary" disabled={working} onClick={() => { setEditing(record.id); setError(''); }}>Edit</button>
+        {editable && <button className="secondary" disabled={working}
+          onClick={() => { setEditing(record.id); setError(''); }}>Edit</button>}
         {deactivation && !deactivation.disabled?.(record) && <button className="plain" disabled={working}
           onClick={() => deactivate(record)}>{deactivation.label}</button>}
       </div>
@@ -116,6 +117,43 @@ const brandFields = [
   text('name', 'Brand name', 200, true), text('slug', 'Brand URL slug', 200, true),
   { ...text('logoUrl', 'Logo URL', 2048), type: 'url' }, { ...text('description', 'Description', 16000), type: 'textarea' },
 ];
+
+const shiftFields = [
+  select('dayOfWeek', 'Day', Object.fromEntries(weekdays.map((day, index) => [index + 1, day])), true),
+  text('shiftName', 'Shift name', 100, true),
+  { name: 'opensAt', label: 'Opens at', type: 'time', required: true },
+  { name: 'closesAt', label: 'Closes at', type: 'time', required: true },
+];
+const diningTableFields = [
+  text('areaName', 'Dining area', 100, true), text('tableCode', 'Table code', 50, true),
+  number('minPartySize', 'Minimum party size', 1, true), number('capacity', 'Capacity', 1, true),
+  check('isCombinable', 'Can be combined with another table'),
+];
+
+function RestaurantSetup({ endpoint, pending }) {
+  const [shiftRevision, setShiftRevision] = useState(0);
+  const [tableRevision, setTableRevision] = useState(0);
+  const shifts = useCatalog(endpoint + '/opening-hours', shiftRevision);
+  const tables = useCatalog(endpoint + '/tables', tableRevision);
+  return <div className="stack">
+    {pending && <p className="muted">Add at least one opening shift and one active table so an administrator can approve the restaurant.</p>}
+    <Feedback result={shifts} />
+    {shifts.data && <RecordEditor title="Opening hours" singular="shift" records={shifts.data} fields={shiftFields}
+      defaults={{ dayOfWeek: 1 }} endpoint={endpoint + '/opening-hours'} editable={false}
+      describe={(shift) => <><strong>{weekdays[shift.dayOfWeek - 1]} · {shift.shiftName}</strong>
+        <p>{shift.opensAt.slice(0, 5)} – {shift.closesAt.slice(0, 5)}</p></>}
+      format={(data) => ({ ...data, dayOfWeek: Number(data.dayOfWeek) })}
+      deactivation={{ label: 'Remove' }} onSaved={() => setShiftRevision((revision) => revision + 1)} />}
+    <Feedback result={tables} />
+    {tables.data && <RecordEditor title="Dining tables" singular="table" records={tables.data} fields={diningTableFields}
+      defaults={{ minPartySize: 1, capacity: 2 }} endpoint={endpoint + '/tables'}
+      describe={(table) => <><strong>{table.tableCode} · {table.areaName}</strong>
+        <p>Party size {table.minPartySize}–{table.capacity} · {table.isActive ? 'Active' : 'Inactive'}</p></>}
+      additional={(current) => current && <Fields fields={[check('isActive', 'Active table')]} initial={current} />}
+      format={(data, form, current) => current ? { ...data, isActive: new FormData(form).has('isActive') } : data}
+      onSaved={() => setTableRevision((revision) => revision + 1)} />}
+  </div>;
+}
 
 export function Management() {
   const [revision, setRevision] = useState(0);
@@ -216,11 +254,26 @@ function LocationPicker({ coordinates, onPick }) {
 }
 
 export function RestaurantRegistration() {
-  const brands = useCatalog('/management/brands');
+  const session = useSyncExternalStore(subscribeSession, getSession);
+  const location = useLocation();
+  const canRegister = session?.platformRole === 'USER';
+  const brands = useCatalog(canRegister ? '/management/brands' : null);
   const navigate = useNavigate();
+  const authState = { returnTo: location.pathname + location.search };
   return <section className="container page stack">
-    <h1>Register a restaurant</h1><Feedback result={brands} />
-    {brands.data && <RestaurantForm brands={brands.data} onSaved={(restaurant) => navigate('/management/' + restaurant.id)} />}
+    <h1>Register a restaurant</h1>
+    {session === undefined && <p role="status">Checking your session…</p>}
+    {session === null && <div className="panel stack">
+      <p>Sign in or create an account to submit your restaurant. You can track its approval status in My restaurants.</p>
+      <div className="actions">
+        <Link className="button secondary" to="/login" state={authState}>Sign in</Link>
+        <Link className="button" to="/register" state={authState}>Create account</Link>
+      </div>
+    </div>}
+    {session && !canRegister && <p>Sign out, then sign in with a customer account to register a restaurant.</p>}
+    <Feedback result={brands} />
+    {canRegister && brands.data && <RestaurantForm brands={brands.data}
+      onSaved={(restaurant) => navigate('/management/' + restaurant.id, { replace: true })} />}
   </section>;
 }
 
@@ -385,12 +438,16 @@ function Workspace({ id }) {
     {restaurants.data && !record && <p>This restaurant is not in your management list.</p>}
     {record && <>
       <div className="section-heading"><h1>{record.profile.name}</h1><p>{statusNames[record.status] || record.status}</p></div>
+      {owner && record.status === 'PENDING_APPROVAL' && <div className="panel stack">
+        <p role="status">Your restaurant registration was received. Your restaurant will be listed in Discover once an administrator approves it.</p>
+        {tab !== 'setup' && <div><button className="secondary" onClick={() => setTab('setup')}>Set up opening hours and tables</button></div>}
+      </div>}
       {record.statusReason && <p>{record.statusReason}</p>}
       {status.error && <p role="alert" className="error">{status.error}</p>}
       {status.message && <p role="status">{status.message}</p>}
       {owner && record.status === 'REJECTED' && <div><button disabled={status.working} onClick={resubmit}>Resubmit for review</button></div>}
       <nav className="actions" aria-label="Restaurant management">
-        {(owner ? [['profile', 'Profile'], ['images', 'Photos'], ['menu', 'Menu and offers']] :
+        {(owner ? [['profile', 'Profile'], ['setup', 'Opening hours and tables'], ['images', 'Photos'], ['menu', 'Menu and offers']] :
           [['menu', 'Menu']]).map(([key, label]) => <button key={key} type="button"
             className={tab === key || !owner ? '' : 'secondary'} aria-pressed={tab === key || !owner} onClick={() => setTab(key)}>{label}</button>)}
       </nav>
@@ -398,6 +455,7 @@ function Workspace({ id }) {
         {brands.data && <RestaurantForm key={revision} restaurant={record} brands={brands.data}
           onSaved={() => { setStatus({ message: 'Profile saved.' }); refresh(); }} />}</>}
       {owner && tab === 'images' && <ImageManagement endpoint={endpoint} images={record.images} refresh={refresh} />}
+      {owner && tab === 'setup' && <RestaurantSetup endpoint={endpoint} pending={record.status === 'PENDING_APPROVAL'} />}
       {(tab === 'menu' || !owner) && <MenuManagement endpoint={endpoint} owner={owner} />}
     </>}
   </section>;

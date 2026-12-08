@@ -13,7 +13,9 @@ import java.time.Instant;
 import java.util.Base64;
 import java.util.Date;
 import java.util.HexFormat;
+import java.util.Locale;
 import java.util.Optional;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.oauth2.core.OAuth2AuthenticationException;
@@ -35,7 +37,7 @@ public class AuthSessionService {
     private static final SecureRandom RANDOM = new SecureRandom();
 
     public record Identity(long userId, String platformRole) {}
-    public record AccessSession(String accessToken, String platformRole) {
+    public record AccessSession(String accessToken, String platformRole, String fullName, String email) {
         @Override
         public String toString() {
             return "AccessSession[platformRole=" + platformRole + "]";
@@ -59,6 +61,23 @@ public class AuthSessionService {
     }
 
     @Transactional
+    public IssuedSession register(String name, String email, String password, String existingCookie) {
+        if (password.getBytes(StandardCharsets.UTF_8).length > 72) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "The password exceeds 72 bytes.");
+        }
+        Instant now = Instant.now();
+        Date createdAt = Date.from(now);
+        var user = new User(name.strip(), email.strip().toLowerCase(Locale.ROOT), passwords.encode(password),
+            "USER", "ACTIVE", 0, false, createdAt, createdAt);
+        try {
+            users.saveAndFlush(user);
+        } catch (DataIntegrityViolationException ex) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "An account with this email already exists.");
+        }
+        return startSession(user, existingCookie, now);
+    }
+
+    @Transactional
     public IssuedSession login(String email, String password, String existingCookie) {
         if (password.getBytes(StandardCharsets.UTF_8).length > 72) throw invalidCredentials();
 
@@ -67,8 +86,11 @@ public class AuthSessionService {
         boolean matches = passwords.matches(password, hash);
         if (!matches || user == null || !"ACTIVE".equals(user.getStatus())) throw invalidCredentials();
 
+        return startSession(user, existingCookie, Instant.now());
+    }
+
+    private IssuedSession startSession(User user, String existingCookie, Instant now) {
         findByCookieForUpdate(existingCookie).ifPresent(token -> token.setRevoked(true));
-        Instant now = Instant.now();
         String rawToken = newRefreshToken();
         var token = sessions.save(new RefreshToken(user, digest(rawToken), false,
             Date.from(now.plus(SESSION_AGE)), Date.from(now)));
@@ -105,18 +127,19 @@ public class AuthSessionService {
     }
 
     private IssuedSession issue(RefreshToken session, String cookie, Instant now) {
+        User user = session.getUser();
         Instant expires = session.getExpiresAt().toInstant();
         Instant accessExpiry = now.plus(ACCESS_AGE);
         var claims = JwtClaimsSet.builder()
             .issuer(ISSUER)
-            .subject(session.getUser().getId().toString())
+            .subject(user.getId().toString())
             .claim("sid", session.getId().toString())
             .issuedAt(now)
             .expiresAt(accessExpiry.isBefore(expires) ? accessExpiry : expires)
             .build();
         var header = JwsHeader.with(MacAlgorithm.HS256).build();
         String access = jwtEncoder.encode(JwtEncoderParameters.from(header, claims)).getTokenValue();
-        return new IssuedSession(new AccessSession(access, session.getUser().getPlatformRole()),
+        return new IssuedSession(new AccessSession(access, user.getPlatformRole(), user.getFullName(), user.getEmail()),
             cookie, Duration.between(now, expires));
     }
 

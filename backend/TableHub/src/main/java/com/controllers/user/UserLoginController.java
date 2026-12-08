@@ -11,6 +11,7 @@ import jakarta.validation.constraints.Size;
 import java.time.Duration;
 import org.springframework.http.CacheControl;
 import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ProblemDetail;
 import org.springframework.http.ResponseCookie;
@@ -42,16 +43,31 @@ public class UserLoginController {
         }
     }
 
+    public record RegistrationRequest(@NotBlank @Size(max = 150) String fullName,
+            @NotBlank @Email @Size(max = 255) String email, @NotBlank @Size(min = 8, max = 72) String password) {
+        @Override
+        public String toString() {
+            return "RegistrationRequest[credentials redacted]";
+        }
+    }
+
+    @PostMapping(path = "/register", consumes = MediaType.APPLICATION_JSON_VALUE)
+    public ResponseEntity<AccessSession> register(@Valid @RequestBody RegistrationRequest account,
+            @CookieValue(name = REFRESH_COOKIE, required = false) String existingCookie, HttpServletRequest request) {
+        var issued = sessions.register(account.fullName(), account.email(), account.password(), existingCookie);
+        return signedIn(issued, request, HttpStatus.CREATED);
+    }
+
     @PostMapping(path = "/login", consumes = MediaType.APPLICATION_JSON_VALUE)
     public ResponseEntity<AccessSession> login(@Valid @RequestBody LoginRequest credentials,
             @CookieValue(name = REFRESH_COOKIE, required = false) String existingCookie, HttpServletRequest request) {
-        return signedIn(sessions.login(credentials.email(), credentials.password(), existingCookie), request);
+        return signedIn(sessions.login(credentials.email(), credentials.password(), existingCookie), request, HttpStatus.OK);
     }
 
     @PostMapping(path = "/refresh", consumes = MediaType.APPLICATION_JSON_VALUE)
     public ResponseEntity<AccessSession> refresh(
             @CookieValue(name = REFRESH_COOKIE, required = false) String refreshCookie, HttpServletRequest request) {
-        return signedIn(sessions.refresh(refreshCookie), request);
+        return signedIn(sessions.refresh(refreshCookie), request, HttpStatus.OK);
     }
 
     @PostMapping(path = "/logout", consumes = MediaType.APPLICATION_JSON_VALUE)
@@ -67,8 +83,8 @@ public class UserLoginController {
         return error.getBody();
     }
 
-    private ResponseEntity<AccessSession> signedIn(IssuedSession issued, HttpServletRequest request) {
-        return ResponseEntity.ok().cacheControl(CacheControl.noStore())
+    private ResponseEntity<AccessSession> signedIn(IssuedSession issued, HttpServletRequest request, HttpStatus status) {
+        return ResponseEntity.status(status).cacheControl(CacheControl.noStore())
             .header(HttpHeaders.SET_COOKIE, cookie(issued.refreshToken(), issued.cookieAge(), request))
             .body(issued.access());
     }

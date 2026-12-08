@@ -1,6 +1,6 @@
-import { useState } from 'react';
+import { useState, useSyncExternalStore } from 'react';
 import { Link, useLocation } from 'react-router-dom';
-import { api, errorMessage, payload } from './api';
+import { api, errorMessage, getSession, payload, subscribeSession } from './api';
 import { money, offerLabel, useCatalog } from './catalog';
 
 const vietnamDate = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Ho_Chi_Minh' });
@@ -8,6 +8,9 @@ const clock = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Ho_Chi_Minh', h
 
 export default function BookingSelection({ restaurant, menu, turnLimitMinutes }) {
   const location = useLocation();
+  const session = useSyncExternalStore(subscribeSession, getSession);
+  const canBook = session?.platformRole === 'USER';
+  const signInState = { returnTo: location.pathname + location.search };
   const [date, setDate] = useState(vietnamDate.format(new Date()));
   const [guests, setGuests] = useState('2');
   const [startsAt, setStartsAt] = useState('');
@@ -38,7 +41,7 @@ export default function BookingSelection({ restaurant, menu, turnLimitMinutes })
 
   async function submit(event) {
     event.preventDefault();
-    if (!activeSlot || submission.working) return;
+    if (!canBook || usePreview || !activeSlot || submission.working) return;
     const contact = Object.fromEntries(new FormData(event.currentTarget));
     setSubmission({ working: true });
     try {
@@ -54,7 +57,7 @@ export default function BookingSelection({ restaurant, menu, turnLimitMinutes })
       setSubmission({ reservation });
     } catch (error) {
       const status = error.response?.status;
-      setSubmission({ status, error: status === 404 || status === 501
+      setSubmission({ error: status === 404 || status === 501
         ? 'Online bookings are currently unavailable.' : errorMessage(error) });
     }
   }
@@ -99,14 +102,20 @@ export default function BookingSelection({ restaurant, menu, turnLimitMinutes })
           <option value="">No offer</option>
           {offers.data.map((offer) => <option key={offer.id} value={offer.id}>{offer.title} · {offerLabel(offer)}</option>)}
         </select></label>}
-        {activeSlot && !usePreview && <>
+        {canBook && activeSlot && !usePreview && <>
           <label>Contact name<input name="contactName" maxLength="150" autoComplete="name" required disabled={submission.working} /></label>
           <label>Phone number<input name="contactPhone" type="tel" maxLength="20" autoComplete="tel" required disabled={submission.working} /></label>
         </>}
-        {submission.error && <p className="error" role="alert">{submission.error}{submission.status === 401 &&
-          <> <Link to="/login" state={{ returnTo: location.pathname }}>Sign in</Link></>}</p>}
+        {submission.error && <p className="error" role="alert">{submission.error}</p>}
         {usePreview && <p className="muted">You can preview available times, dishes and offers. Online bookings are currently unavailable.</p>}
-        <button disabled={usePreview || !activeSlot || submission.working}>{submission.working ? 'Submitting…' : 'Request a table'}</button>
+        {!usePreview && canBook && <button disabled={!activeSlot || submission.working}>
+          {submission.working ? 'Submitting…' : 'Request a table'}
+        </button>}
+        {!usePreview && session === null && <div className="actions">
+          <Link className="button" to="/login" state={signInState}>Sign in to book</Link>
+          <Link className="button secondary" to="/register" state={signInState}>Create account</Link>
+        </div>}
+        {!usePreview && session && !canBook && <p className="muted">Use a customer account to book a table.</p>}
       </form>}
   </aside>;
 }

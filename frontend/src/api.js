@@ -73,12 +73,25 @@ api.interceptors.response.use((response) => response, async (error) => {
   return api(request);
 });
 
-export async function login(credentials) {
+async function startSession(path, credentials) {
   if (refreshing) await refreshing.catch(() => undefined);
-  const session = payload(await auth.post('/auth/login', credentials));
+  const session = payload(await auth.post(path, credentials));
   if (!session?.accessToken) throw new Error('The server did not return a session.');
   replaceSession(session);
   return session;
+}
+
+export const login = (credentials) => startSession('/auth/login', credentials);
+export const register = (account) => startSession('/auth/register', account);
+
+export async function updateProfile(changes) {
+  const revision = sessionRevision;
+  const profile = payload(await api.patch('/me', changes));
+  if (refreshing) await refreshing.catch(() => undefined);
+  if (currentSession && revision === sessionRevision) {
+    publishSession({ ...currentSession, fullName: profile.fullName });
+  }
+  return profile;
 }
 
 export async function logout() {

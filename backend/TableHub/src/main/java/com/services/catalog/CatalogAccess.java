@@ -8,7 +8,6 @@ import com.entities.RestaurantMember;
 import com.entities.User;
 import com.repositories.RestaurantRepository;
 import jakarta.persistence.EntityManager;
-import jakarta.persistence.LockModeType;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Component;
 import org.springframework.web.server.ResponseStatusException;
@@ -44,7 +43,7 @@ public class CatalogAccess {
     Restaurant accessible(Principal principal, long restaurantId, boolean ownerOnly, boolean write) {
         User actor = user(principal);
         Restaurant restaurant = write
-            ? database.find(Restaurant.class, restaurantId, LockModeType.PESSIMISTIC_WRITE)
+            ? restaurants.findForUpdate(restaurantId).orElseThrow(CatalogRules::missing)
             : database.find(Restaurant.class, restaurantId);
         if (restaurant == null) throw CatalogRules.missing();
         List<String> roles = ownerOnly ? List.of("OWNER") : List.of("OWNER", "STAFF");

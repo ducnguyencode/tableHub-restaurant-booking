@@ -10,6 +10,7 @@ import com.services.operations.port.RestaurantAccessPort;
 import jakarta.persistence.EntityManager;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
@@ -43,9 +44,10 @@ public class DiningTableService {
             .toList();
     }
 
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public TableResponse createTable(Long restaurantId, CreateTableRequest req) {
         requireOwner(restaurantId);
+        accessPort.lockRestaurantForUpdate(restaurantId);
 
         int minParty = req.minPartySize() != null ? req.minPartySize() : 1;
         if (minParty > req.capacity()) {
@@ -79,9 +81,10 @@ public class DiningTableService {
         return TableResponse.from(tableRepository.save(table));
     }
 
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public TableResponse updateTable(Long restaurantId, Long tableId, UpdateTableRequest req) {
         requireOwner(restaurantId);
+        accessPort.lockRestaurantForUpdate(restaurantId);
 
         if (req.minPartySize() > req.capacity()) {
             throw new OperationsException(

@@ -1,14 +1,16 @@
 package com.services.operations.port;
 
 import com.entities.Restaurant;
-import com.entities.RestaurantMember;
+import com.repositories.RestaurantRepository;
 import com.repositories.operations.RestaurantMemberRepository;
+import com.services.booking.port.BookingActorPort;
 import jakarta.persistence.EntityManager;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.http.HttpStatus;
 
 import java.time.LocalDate;
 import java.time.LocalTime;
@@ -26,13 +28,21 @@ public class OperationsDefaultPortsConfig {
     @ConditionalOnMissingBean(RestaurantAccessPort.class)
     public RestaurantAccessPort defaultRestaurantAccessPort(
         EntityManager entityManager,
-        RestaurantMemberRepository memberRepository
+        RestaurantMemberRepository memberRepository,
+        RestaurantRepository restaurants,
+        BookingActorPort actor
     ) {
         return new RestaurantAccessPort() {
             @Override
             public boolean isRestaurantActive(Long restaurantId) {
                 Restaurant restaurant = entityManager.find(Restaurant.class, restaurantId);
                 return restaurant != null && "ACTIVE".equalsIgnoreCase(restaurant.getStatus());
+            }
+
+            @Override
+            public void lockRestaurantForUpdate(Long restaurantId) {
+                restaurants.findForUpdate(restaurantId).orElseThrow(() ->
+                    new OperationsException(HttpStatus.NOT_FOUND, "RESTAURANT_NOT_FOUND", "Restaurant not found"));
             }
 
             @Override
@@ -52,8 +62,8 @@ public class OperationsDefaultPortsConfig {
 
             @Override
             public Long getCurrentUserId() {
-                // Replaced once K1 wires Spring Security JWT context
-                return 1L;
+                return actor.getOptionalCurrentUserId().orElseThrow(() ->
+                    new OperationsException(HttpStatus.UNAUTHORIZED, "SIGN_IN_REQUIRED", "Please sign in."));
             }
         };
     }
