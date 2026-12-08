@@ -49,7 +49,7 @@ export default function BookingSelection({ restaurant, menu, turnLimitMinutes })
         contactName: contact.contactName,
         contactPhone: contact.contactPhone,
         promotionId: offers.data?.some((offer) => String(offer.id) === promotionId) ? Number(promotionId) : null,
-        items: selected.map((item) => ({ menuItemId: item.id, quantity: quantities[item.id] })),
+        preorderItems: selected.map((item) => ({ menuItemId: item.id, quantity: quantities[item.id] })),
       }));
       setSubmission({ reservation });
     } catch (error) {
