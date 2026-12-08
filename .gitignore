@@ -76,3 +76,4 @@ mobile/android/app/release/
 logs/
 *.log
 tmp/
+/.metadata/
