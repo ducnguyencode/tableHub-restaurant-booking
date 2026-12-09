@@ -7,6 +7,7 @@ import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.JoinColumn;
+import jakarta.persistence.JoinColumns;
 import jakarta.persistence.ManyToOne;
 import jakarta.persistence.PrePersist;
 import jakarta.persistence.Table;
@@ -35,14 +36,50 @@ public class ReservationTable {
     @Column(name = "restaurant_id", nullable = false)
     private Long restaurantId;
 
-    // Cross-tenant composite FK (restaurant_id, reservation_id) is enforced at the database level in V1.
+    // Hibernate 7 requires every column in one @JoinColumns to share insertable/updatable.
+    // restaurant_id is written by the field above, so the associations stay read-only
+    // and reservation_id / table_id are written by their own columns.
+    @Column(name = "reservation_id", nullable = false)
+    private Long reservationId;
+
+    @Column(name = "table_id", nullable = false)
+    private Long tableId;
+
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
-    @JoinColumn(name = "reservation_id", nullable = false)
+    @JoinColumns({
+        @JoinColumn(
+                name = "restaurant_id",
+                referencedColumnName = "restaurant_id",
+                insertable = false,
+                updatable = false
+        ),
+        @JoinColumn(
+                name = "reservation_id",
+                referencedColumnName = "id",
+                nullable = false,
+                insertable = false,
+                updatable = false
+        )
+    })
     private Reservation reservation;
 
     // Cross-tenant composite FK (restaurant_id, table_id) is enforced at the database level in V1.
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
-    @JoinColumn(name = "table_id", nullable = false)
+    @JoinColumns({
+        @JoinColumn(
+                name = "restaurant_id",
+                referencedColumnName = "restaurant_id",
+                insertable = false,
+                updatable = false
+        ),
+        @JoinColumn(
+                name = "table_id",
+                referencedColumnName = "id",
+                nullable = false,
+                insertable = false,
+                updatable = false
+        )
+    })
     private DiningTable diningTable;
 
     // Nullable when assigned automatically by the system.
@@ -61,8 +98,16 @@ public class ReservationTable {
         if (this.assignedAt == null) {
             this.assignedAt = LocalDateTime.now(VN_ZONE);
         }
-        if (this.restaurantId == null && this.reservation != null) {
-            this.restaurantId = this.reservation.getRestaurantId();
+        if (this.reservation != null) {
+            if (this.reservationId == null) {
+                this.reservationId = this.reservation.getId();
+            }
+            if (this.restaurantId == null) {
+                this.restaurantId = this.reservation.getRestaurantId();
+            }
+        }
+        if (this.tableId == null && this.diningTable != null) {
+            this.tableId = this.diningTable.getId();
         }
         if (this.restaurantId == null && this.diningTable != null && this.diningTable.getRestaurant() != null) {
             this.restaurantId = this.diningTable.getRestaurant().getId();
@@ -91,8 +136,13 @@ public class ReservationTable {
 
     public void setReservation(Reservation reservation) {
         this.reservation = reservation;
-        if (reservation != null && reservation.getRestaurantId() != null) {
-            this.restaurantId = reservation.getRestaurantId();
+        if (reservation != null) {
+            if (reservation.getId() != null) {
+                this.reservationId = reservation.getId();
+            }
+            if (reservation.getRestaurantId() != null) {
+                this.restaurantId = reservation.getRestaurantId();
+            }
         }
     }
 
@@ -102,6 +152,9 @@ public class ReservationTable {
 
     public void setDiningTable(DiningTable diningTable) {
         this.diningTable = diningTable;
+        if (diningTable != null && diningTable.getId() != null) {
+            this.tableId = diningTable.getId();
+        }
     }
 
     public User getAssignedBy() {

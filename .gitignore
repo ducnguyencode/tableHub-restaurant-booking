@@ -77,3 +77,4 @@ logs/
 *.log
 tmp/
 script.txt
+/.metadata/
