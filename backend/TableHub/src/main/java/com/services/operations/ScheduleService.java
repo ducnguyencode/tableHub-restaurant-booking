@@ -13,6 +13,7 @@ import com.services.operations.port.RestaurantAccessPort;
 import jakarta.persistence.EntityManager;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.sql.Time;
@@ -56,9 +57,10 @@ public class ScheduleService {
             .toList();
     }
 
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public OpeningHourResponse addOpeningHour(Long restaurantId, UpsertOpeningHourRequest req) {
         requireOwner(restaurantId);
+        accessPort.lockRestaurantForUpdate(restaurantId);
         if (!req.opensAt().isBefore(req.closesAt())) {
             throw new OperationsException(
                 HttpStatus.BAD_REQUEST,
@@ -93,9 +95,10 @@ public class ScheduleService {
         return OpeningHourResponse.from(openingHourRepository.save(entity));
     }
 
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public void deleteOpeningHour(Long restaurantId, Long shiftId) {
         requireOwner(restaurantId);
+        accessPort.lockRestaurantForUpdate(restaurantId);
 
         OpeningHour shift = openingHourRepository.findByIdAndRestaurantId(shiftId, restaurantId)
             .orElseThrow(() -> new OperationsException(HttpStatus.NOT_FOUND, "SHIFT_NOT_FOUND", "Opening shift not found"));

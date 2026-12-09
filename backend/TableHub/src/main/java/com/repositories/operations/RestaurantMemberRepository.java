@@ -18,6 +18,9 @@ public interface RestaurantMemberRepository extends JpaRepository<RestaurantMemb
 
     Optional<RestaurantMember> findByIdAndRestaurantId(Long id, Long restaurantId);
 
+    boolean existsByRestaurantIdAndMemberRoleAndStatusAndUserStatus(
+        Long restaurantId, String role, String membershipStatus, String accountStatus);
+
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("SELECT m FROM RestaurantMember m WHERE m.restaurant.id = :restaurantId AND m.status = 'ACTIVE'")
     List<RestaurantMember> findActiveMembersForUpdate(@Param("restaurantId") Long restaurantId);
