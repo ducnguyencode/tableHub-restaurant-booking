@@ -189,10 +189,14 @@ function FloorPlan({ tables, selected, onToggle }) {
   const positions = new Set(active.map((table) => table.posX + ':' + table.posY));
   // use the saved coordinates only when every table has its own cell; otherwise group by area
   const useGrid = active.length > 0 && positions.size === active.length;
+  // skip empty leading rows and columns so the room fits the board panel
+  const minX = Math.min(...active.map((table) => table.posX));
+  const minY = Math.min(...active.map((table) => table.posY));
+  const gridColumns = Math.max(...active.map((table) => table.posX - minX + 1));
   const tile = (table) => <button key={table.tableId} type="button"
     className={'table-tile ' + table.currentStatus.toLowerCase() + (selected.includes(table.tableId) ? ' selected' : '')}
     aria-pressed={selected.includes(table.tableId)} disabled={!table.isActive}
-    style={useGrid ? { gridColumn: table.posX + 1, gridRow: table.posY + 1 } : undefined}
+    style={useGrid ? { gridColumn: table.posX - minX + 1, gridRow: table.posY - minY + 1 } : undefined}
     onClick={() => onToggle(table.tableId)}>
     <strong>{table.tableCode}</strong>
     <span>{table.capacity} seats{table.isCombinable ? ' · combinable' : ''}</span>
@@ -206,7 +210,8 @@ function FloorPlan({ tables, selected, onToggle }) {
     <div className="section-heading"><h3>Floor plan</h3>
       <p className="muted">Select tables to seat a walk-in or move a party.{selected.length > 0 && ` ${selected.length} selected.`}</p></div>
     {tables.length === 0 && <p>No tables yet. Add them under Opening hours and tables.</p>}
-    {useGrid ? <div className="floor-grid">{active.map(tile)}</div>
+    {useGrid ? <div className="layout-scroll"><div className="floor-grid" style={{ gridTemplateColumns:
+      `repeat(${gridColumns}, minmax(78px, 1fr))` }}>{active.map(tile)}</div></div>
       : areas.map((area) => <div key={area} className="stack">
         <h4>{area}</h4>
         <div className="floor-flow">{tables.filter((table) => table.areaName === area).map(tile)}</div>
@@ -449,13 +454,33 @@ export function SpecialSchedules({ endpoint }) {
   const [revision, setRevision] = useState(0);
   const [editing, setEditing] = useState(null);
   const [closed, setClosed] = useState(true);
+  const [date, setDate] = useState('');
+  const [impact, setImpact] = useState(null);
+  const [confirmCancel, setConfirmCancel] = useState(false);
   const [state, run] = useAction();
   const schedules = useCatalog(endpoint + '/special-schedules', revision);
 
   function edit(schedule) {
     setEditing(schedule);
     setClosed(schedule ? schedule.isClosed : true);
+    setDate(schedule?.specificDate ?? '');
+    setConfirmCancel(false);
   }
+
+  // E05: before closing a date, show which bookings would be cancelled and refunded.
+  useEffect(() => {
+    setImpact(null);
+    setConfirmCancel(false);
+    if (!closed || !date) return undefined;
+    let active = true;
+    api.get(endpoint + '/special-schedules/impact', { params: { date } })
+      .then((response) => { if (active) setImpact(payload(response)); })
+      .catch((failure) => { if (active) setImpact({ error: errorMessage(failure) }); });
+    return () => { active = false; };
+  }, [endpoint, closed, date, revision]);
+
+  const affected = impact?.reservationCount ?? 0;
+  const blocked = closed && affected > 0 && !confirmCancel;
 
   function save(event) {
     event.preventDefault();
@@ -469,10 +494,13 @@ export function SpecialSchedules({ endpoint }) {
         forceDeposit: data.has('forceDeposit'),
         depositOverridePerGuest: values.depositOverridePerGuest ? Number(values.depositOverridePerGuest) : null,
         note: values.note || null,
+        cancelAffectedReservations: closed && confirmCancel,
       });
       edit(null);
       setRevision((value) => value + 1);
-    }, 'Special day saved.');
+    }, closed && confirmCancel && affected > 0
+      ? `Special day saved. ${affected} booking${affected === 1 ? '' : 's'} cancelled and guests notified.`
+      : 'Special day saved.');
   }
 
   return <section className="panel stack">
@@ -493,7 +521,7 @@ export function SpecialSchedules({ endpoint }) {
       <h3>{editing ? 'Edit ' + editing.specificDate : 'Add a special day'}</h3>
       <div className="form-grid">
         <label>Date<input name="specificDate" type="date" required min={todayInVietnam()}
-          defaultValue={editing?.specificDate ?? ''} readOnly={Boolean(editing)} /></label>
+          value={date} onChange={(event) => setDate(event.target.value)} readOnly={Boolean(editing)} /></label>
         <label className="checkbox"><input type="checkbox" checked={closed} onChange={(event) => setClosed(event.target.checked)} />
           Closed all day</label>
         {!closed && <>
@@ -507,12 +535,157 @@ export function SpecialSchedules({ endpoint }) {
         <label className="span-all">Note shown to guests<input name="note" maxLength={255} defaultValue={editing?.note ?? ''}
           placeholder="e.g. Closed for Tết" /></label>
       </div>
+      {closed && date && <ClosureImpact impact={impact} confirmed={confirmCancel} onConfirm={setConfirmCancel} />}
       <Status state={state} />
       <div className="actions">
-        <button disabled={state.working}>{editing ? 'Save changes' : 'Add special day'}</button>
+        <button disabled={state.working || blocked}>{editing ? 'Save changes' : 'Add special day'}</button>
         {editing && <button type="button" className="secondary" onClick={() => edit(null)}>Cancel</button>}
       </div>
     </form>
+  </section>;
+}
+
+function ClosureImpact({ impact, confirmed, onConfirm }) {
+  if (!impact) return <p className="muted">Checking bookings on this date…</p>;
+  if (impact.error) return <p role="alert" className="error">{impact.error}</p>;
+  if (impact.reservationCount === 0) return <p className="muted">No active bookings on this date.</p>;
+  return <div className="closure-impact stack" role="region" aria-label="Bookings affected by this closure">
+    <p><strong>{impact.reservationCount} booking{impact.reservationCount === 1 ? '' : 's'} on {impact.specificDate}</strong>
+      {impact.totalDeposit > 0 && <> · {impact.totalDeposit.toLocaleString('vi-VN')} ₫ in deposits to refund</>}</p>
+    <ul className="rows compact">{impact.reservations.map((reservation) => <li key={reservation.id}>
+      <span>{clock(reservation.startsAt)} · {reservation.bookingCode} · {reservation.contactName}</span>
+      <span className="muted">{reservation.guestCount} guests · {reservationStatus[reservation.status] ?? reservation.status}
+        {reservation.depositRequiredAmount > 0 && ` · ${reservation.depositRequiredAmount.toLocaleString('vi-VN')} ₫`}</span>
+    </li>)}</ul>
+    <label className="checkbox"><input type="checkbox" checked={confirmed} onChange={(event) => onConfirm(event.target.checked)} />
+      Cancel these bookings, refund deposits in full and send guests an apology</label>
+  </div>;
+}
+
+// ---------------------------------------------------------------- floor plan editor
+
+const layoutKey = (x, y) => x + ':' + y;
+
+// Keep saved coordinates; tables sharing a cell (e.g. never placed) go to the next free cell.
+function arrangeTables(tables) {
+  const taken = new Set();
+  const placed = {};
+  const pending = [];
+  for (const table of [...tables].sort((a, b) => a.id - b.id)) {
+    const key = layoutKey(table.posX, table.posY);
+    if (taken.has(key)) pending.push(table);
+    else { taken.add(key); placed[table.id] = { x: table.posX, y: table.posY }; }
+  }
+  const columns = Math.max(8, ...Object.values(placed).map((cell) => cell.x + 1));
+  let index = 0;
+  for (const table of pending) {
+    while (taken.has(layoutKey(index % columns, Math.floor(index / columns)))) index += 1;
+    const cell = { x: index % columns, y: Math.floor(index / columns) };
+    taken.add(layoutKey(cell.x, cell.y));
+    placed[table.id] = cell;
+  }
+  return placed;
+}
+
+export function FloorPlanEditor({ endpoint, tables, onSaved }) {
+  const [layout, setLayout] = useState(() => arrangeTables(tables));
+  const [picked, setPicked] = useState(null);
+  const [dragging, setDragging] = useState(null);
+  const [state, run] = useAction();
+  useEffect(() => { setLayout(arrangeTables(tables)); setPicked(null); }, [tables]);
+
+  const cells = Object.values(layout);
+  const columns = Math.max(8, ...cells.map((cell) => cell.x + 1));
+  const rows = Math.max(4, ...cells.map((cell) => cell.y + 2)); // always one spare row to drag into
+  const occupant = new Map(Object.entries(layout).map(([id, cell]) => [layoutKey(cell.x, cell.y), Number(id)]));
+  const changed = tables.filter((table) => layout[table.id]
+    && (layout[table.id].x !== table.posX || layout[table.id].y !== table.posY));
+
+  function move(id, x, y) {
+    if (x < 0 || y < 0 || x >= columns + 1) return;
+    setLayout((current) => {
+      const from = current[id];
+      const other = Object.keys(current).find((key) => Number(key) !== id && current[key].x === x && current[key].y === y);
+      const next = { ...current, [id]: { x, y } };
+      if (other) next[other] = from; // dropping onto a table swaps the two
+      return next;
+    });
+  }
+
+  function onKey(event, id) {
+    const steps = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
+    if (event.key === 'Escape') { setPicked(null); return; }
+    if (!steps[event.key]) return;
+    event.preventDefault();
+    const [dx, dy] = steps[event.key];
+    move(id, layout[id].x + dx, layout[id].y + dy);
+  }
+
+  function save() {
+    run(async () => {
+      for (const table of changed) {
+        await api.put(endpoint + '/tables/' + table.id, {
+          areaName: table.areaName, tableCode: table.tableCode, minPartySize: table.minPartySize,
+          capacity: table.capacity, isCombinable: table.isCombinable, isActive: table.isActive,
+          posX: layout[table.id].x, posY: layout[table.id].y,
+        });
+      }
+      onSaved?.();
+    }, `Floor plan saved (${changed.length} table${changed.length === 1 ? '' : 's'} moved).`);
+  }
+
+  if (tables.length === 0) return null;
+  const drop = (x, y) => (event) => {
+    event.preventDefault();
+    const id = Number(event.dataTransfer.getData('text/plain')) || dragging;
+    if (id) move(id, x, y);
+    setDragging(null);
+  };
+
+  return <section className="panel stack">
+    <div className="section-heading"><h2>Floor plan layout</h2>
+      <p className="muted">Drag tables to match the room. On a touch screen, tap a table and then tap a cell;
+        with a keyboard, focus a table and use the arrow keys. Dropping onto another table swaps them.</p></div>
+    <div className="layout-scroll">
+      <div className="layout-grid" style={{ gridTemplateColumns: `repeat(${columns}, minmax(84px, 1fr))` }}>
+        {Array.from({ length: rows * columns }, (_, index) => {
+          const x = index % columns;
+          const y = Math.floor(index / columns);
+          return <div key={'cell' + index} className={'layout-cell' + (picked && !occupant.has(layoutKey(x, y)) ? ' target' : '')}
+            style={{ gridColumn: x + 1, gridRow: y + 1 }} onDragOver={(event) => event.preventDefault()} onDrop={drop(x, y)}
+            onClick={() => { if (picked) { move(picked, x, y); setPicked(null); } }} />;
+        })}
+        {tables.map((table) => {
+          const cell = layout[table.id];
+          if (!cell) return null;
+          const moved = cell.x !== table.posX || cell.y !== table.posY;
+          return <button key={table.id} type="button" draggable
+            className={'layout-tile' + (table.isActive ? '' : ' inactive') + (picked === table.id ? ' picked' : '') + (moved ? ' moved' : '')}
+            style={{ gridColumn: cell.x + 1, gridRow: cell.y + 1 }}
+            aria-label={`${table.tableCode}, ${table.areaName}, column ${cell.x + 1}, row ${cell.y + 1}`}
+            aria-pressed={picked === table.id}
+            onDragStart={(event) => { event.dataTransfer.setData('text/plain', String(table.id)); setDragging(table.id); }}
+            onDragEnd={() => setDragging(null)} onDragOver={(event) => event.preventDefault()} onDrop={drop(cell.x, cell.y)}
+            onClick={() => {
+              if (picked && picked !== table.id) { move(picked, cell.x, cell.y); setPicked(null); }
+              else setPicked(picked === table.id ? null : table.id);
+            }}
+            onKeyDown={(event) => onKey(event, table.id)}>
+            <strong>{table.tableCode}</strong>
+            <span>{table.capacity} seats</span>
+            <small>{table.areaName}{table.isActive ? '' : ' · inactive'}</small>
+          </button>;
+        })}
+      </div>
+    </div>
+    <Status state={state} />
+    <div className="actions">
+      <button type="button" disabled={state.working || changed.length === 0} onClick={save}>
+        Save layout{changed.length > 0 && ` (${changed.length})`}</button>
+      <button type="button" className="secondary" disabled={state.working || changed.length === 0}
+        onClick={() => { setLayout(Object.fromEntries(tables.map((table) => [table.id, { x: table.posX, y: table.posY }]))); setPicked(null); }}>
+        Discard changes</button>
+    </div>
   </section>;
 }
 

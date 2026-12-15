@@ -7,6 +7,7 @@ import com.entities.Restaurant;
 import com.entities.SpecialSchedule;
 import com.repositories.operations.OpeningHourRepository;
 import com.repositories.operations.SpecialScheduleRepository;
+import com.services.notification.NotificationService;
 import com.services.operations.port.OperationsException;
 import com.services.operations.port.ReservationImpactPort;
 import com.services.operations.port.RestaurantAccessPort;
@@ -33,14 +34,17 @@ public class ScheduleService {
     private final EntityManager entityManager;
     private final RestaurantAccessPort accessPort;
     private final ReservationImpactPort reservationImpactPort;
+    private final NotificationService notifications;
 
     public ScheduleService(
         OpeningHourRepository openingHourRepository,
         SpecialScheduleRepository specialScheduleRepository,
         EntityManager entityManager,
         RestaurantAccessPort accessPort,
-        ReservationImpactPort reservationImpactPort
+        ReservationImpactPort reservationImpactPort,
+        NotificationService notifications
     ) {
+        this.notifications = notifications;
         this.openingHourRepository = openingHourRepository;
         this.specialScheduleRepository = specialScheduleRepository;
         this.entityManager = entityManager;
@@ -152,14 +156,19 @@ public class ScheduleService {
                 );
             }
         } else {
-            // Guardrail E05: Block sudden closure if future confirmed reservations exist on that date
-            long impacted = reservationImpactPort.countFutureConfirmedOnDate(restaurantId, req.specificDate());
-            if (impacted > 0) {
-                throw new OperationsException(
-                    HttpStatus.CONFLICT,
-                    "DATE_HAS_FUTURE_RESERVATIONS",
-                    "Date " + req.specificDate() + " has " + impacted + " confirmed reservation(s). Please cancel/refund them before closing."
-                );
+            // Guardrail E05: a sudden closure must deal with the bookings already made for that date
+            List<ReservationImpactPort.ImpactedReservation> impacted =
+                reservationImpactPort.listFutureActiveOnDate(restaurantId, req.specificDate());
+            if (!impacted.isEmpty()) {
+                if (!Boolean.TRUE.equals(req.cancelAffectedReservations())) {
+                    throw new OperationsException(
+                        HttpStatus.CONFLICT,
+                        "DATE_HAS_FUTURE_RESERVATIONS",
+                        "Date " + req.specificDate() + " has " + impacted.size()
+                            + " upcoming reservation(s). Confirm cancelling them to close this date."
+                    );
+                }
+                cancelForClosure(restaurantId, req.specificDate(), req.note(), impacted);
             }
         }
 
@@ -178,6 +187,35 @@ public class ScheduleService {
         entity.setNote(req.note());
 
         return SpecialScheduleResponse.from(specialScheduleRepository.save(entity));
+    }
+
+    @Transactional(readOnly = true)
+    public ClosureImpactResponse previewClosure(Long restaurantId, LocalDate specificDate) {
+        requireOwner(restaurantId);
+        List<ReservationImpactPort.ImpactedReservation> impacted =
+            reservationImpactPort.listFutureActiveOnDate(restaurantId, specificDate);
+        long deposits = impacted.stream().mapToLong(ReservationImpactPort.ImpactedReservation::depositRequiredAmount).sum();
+        return new ClosureImpactResponse(specificDate, impacted.size(), deposits, impacted);
+    }
+
+    // E05: cancel every booking of the closed day (full refund via the booking/finance modules) and apologise
+    private void cancelForClosure(Long restaurantId, LocalDate date, String note,
+                                  List<ReservationImpactPort.ImpactedReservation> impacted) {
+        String restaurantName = entityManager.find(Restaurant.class, restaurantId).getName();
+        String reason = "The restaurant is closed on " + date + (note == null || note.isBlank() ? "" : ": " + note.trim());
+        if (reason.length() > 500) {
+            reason = reason.substring(0, 500);
+        }
+        for (ReservationImpactPort.ImpactedReservation booking : impacted) {
+            reservationImpactPort.cancelForClosure(restaurantId, booking.id(), reason);
+            if (booking.customerId() != null) {
+                notifications.notifyUser(booking.customerId(), "RESERVATION_CANCELLED_BY_RESTAURANT",
+                    "Your booking " + booking.bookingCode() + " was cancelled",
+                    "We are sorry: " + restaurantName + " is closed on " + date
+                        + ". Your booking has been cancelled and any deposit will be refunded in full.",
+                    restaurantId, booking.id());
+            }
+        }
     }
 
     private void requireOwner(Long restaurantId) {
