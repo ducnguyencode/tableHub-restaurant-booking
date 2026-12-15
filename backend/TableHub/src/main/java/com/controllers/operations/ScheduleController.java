@@ -46,6 +46,15 @@ public class ScheduleController {
         return ResponseEntity.ok(scheduleService.listUpcomingSpecialSchedules(restaurantId));
     }
 
+    // E05: bookings that closing this date would cancel, shown to the owner before confirming
+    @GetMapping("/special-schedules/impact")
+    public ResponseEntity<ClosureImpactResponse> previewClosure(
+        @PathVariable Long restaurantId,
+        @RequestParam @org.springframework.format.annotation.DateTimeFormat(iso = org.springframework.format.annotation.DateTimeFormat.ISO.DATE) java.time.LocalDate date
+    ) {
+        return ResponseEntity.ok(scheduleService.previewClosure(restaurantId, date));
+    }
+
     @PutMapping("/special-schedules")
     public ResponseEntity<SpecialScheduleResponse> upsertSpecialSchedule(
         @PathVariable Long restaurantId,

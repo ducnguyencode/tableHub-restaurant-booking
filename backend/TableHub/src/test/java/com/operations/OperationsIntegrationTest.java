@@ -4,11 +4,12 @@ import com.dto.operations.ScheduleDtos.UpsertOpeningHourRequest;
 import com.dto.operations.ScheduleDtos.UpsertSpecialScheduleRequest;
 import com.dto.operations.StaffDtos.InviteStaffRequest;
 import com.dto.operations.StaffDtos.MemberResponse;
+import com.dto.operations.ScheduleDtos.ClosureImpactResponse;
 import com.dto.operations.TableDtos.CreateTableRequest;
+import com.dto.operations.TableDtos.UpdateTableRequest;
 import com.dto.operations.WaitlistDtos.CreateWaitlistRequest;
 import com.dto.operations.WaitlistDtos.SeatWaitlistRequest;
 import com.dto.operations.WaitlistDtos.WaitlistResponse;
-import com.security.AuthenticatedUser;
 import com.services.operations.DiningTableService;
 import com.services.operations.ScheduleService;
 import com.services.operations.StaffManagementService;
@@ -25,8 +26,10 @@ import org.springframework.context.annotation.Primary;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.support.GeneratedKeyHolder;
-import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.security.oauth2.jwt.Jwt;
+import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken;
 
 import java.sql.PreparedStatement;
 import java.sql.Statement;
@@ -74,6 +77,10 @@ class OperationsIntegrationTest {
         SecurityContextHolder.clearContext();
         for (Long id : restaurants) {
             jdbc.update("DELETE FROM waitlist_entry WHERE restaurant_id = ?", id);
+            jdbc.update("DELETE FROM notification WHERE restaurant_id = ?", id);
+            jdbc.update("DELETE h FROM reservation_status_history h JOIN reservation r ON h.reservation_id = r.id"
+                + " WHERE r.restaurant_id = ?", id);
+            jdbc.update("DELETE FROM reservation_table WHERE restaurant_id = ?", id);
             jdbc.update("DELETE FROM reservation WHERE restaurant_id = ?", id);
             jdbc.update("DELETE FROM staff_invitation WHERE restaurant_id = ?", id);
             jdbc.update("DELETE FROM restaurant_member WHERE restaurant_id = ?", id);
@@ -177,7 +184,7 @@ class OperationsIntegrationTest {
 
         LocalDate holiday = LocalDate.now(ZoneId.of("Asia/Ho_Chi_Minh")).plusDays(20);
         scheduleService.upsertSpecialSchedule(restaurant,
-            new UpsertSpecialScheduleRequest(holiday, true, null, null, false, null, "Tet"));
+            new UpsertSpecialScheduleRequest(holiday, true, null, null, false, null, "Tet", null));
         assertThat(scheduleService.listUpcomingSpecialSchedules(restaurant))
             .singleElement().satisfies(day -> {
                 assertThat(day.specificDate()).isEqualTo(holiday);
@@ -214,12 +221,110 @@ class OperationsIntegrationTest {
             .extracting("status").isEqualTo(HttpStatus.FORBIDDEN);
     }
 
+    @Test
+    void closingADateWithBookingsNeedsConfirmationThenCancelsAndApologises_E05() {
+        long restaurant = restaurant();
+        long owner = user("owner");
+        long guest = user("guest");
+        member(restaurant, owner, "OWNER");
+        long table = table(restaurant, "T01", 4);
+        LocalDate day = LocalDate.now(VN).plusDays(15);
+        long confirmed = reservation(restaurant, guest, table, day, 3, "CONFIRMED", 200_000);
+        long otherDay = reservation(restaurant, guest, table, day.plusDays(1), 2, "CONFIRMED", 0);
+
+        actAs(owner);
+        ClosureImpactResponse preview = scheduleService.previewClosure(restaurant, day);
+        assertThat(preview.reservationCount()).isEqualTo(1);
+        assertThat(preview.totalDeposit()).isEqualTo(200_000);
+        assertThat(preview.reservations()).singleElement().satisfies(r -> assertThat(r.id()).isEqualTo(confirmed));
+
+        // without confirmation the owner is stopped and nothing changes
+        assertError(() -> scheduleService.upsertSpecialSchedule(restaurant,
+            new UpsertSpecialScheduleRequest(day, true, null, null, false, null, "Repairs", null)),
+            HttpStatus.CONFLICT, "DATE_HAS_FUTURE_RESERVATIONS");
+        assertThat(status(confirmed)).isEqualTo("CONFIRMED");
+
+        scheduleService.upsertSpecialSchedule(restaurant,
+            new UpsertSpecialScheduleRequest(day, true, null, null, false, null, "Repairs", true));
+        assertThat(status(confirmed)).isEqualTo("CANCELLED");
+        assertThat(jdbc.queryForObject("SELECT cancel_reason FROM reservation WHERE id = ?", String.class, confirmed))
+            .contains(day.toString()).contains("Repairs");
+        assertThat(status(otherDay)).isEqualTo("CONFIRMED");
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM notification WHERE recipient_user_id = ? AND reservation_id = ?"
+            + " AND type = 'RESERVATION_CANCELLED_BY_RESTAURANT'", Integer.class, guest, confirmed)).isEqualTo(1);
+        assertThat(scheduleService.listUpcomingSpecialSchedules(restaurant))
+            .singleElement().satisfies(s -> assertThat(s.isClosed()).isTrue());
+    }
+
+    @Test
+    void floorPlanAndShiftChangesThatBreakFutureBookingsAreBlocked_E27() {
+        long restaurant = restaurant();
+        long owner = user("owner");
+        member(restaurant, owner, "OWNER");
+        long busy = table(restaurant, "T01", 6);
+        long seated = table(restaurant, "T02", 4);
+        table(restaurant, "T03", 4);
+        LocalDate day = LocalDate.now(VN).plusDays(10);
+        reservation(restaurant, null, busy, day, 5, "CONFIRMED", 0);
+        reservation(restaurant, null, seated, LocalDate.now(VN), 2, "CHECKED_IN", 0);
+
+        actAs(owner);
+        // shrinking below the booked party or switching the table off would strand that booking
+        assertError(() -> tableService.updateTable(restaurant, busy,
+            new UpdateTableRequest("Main", "T01", 1, 4, false, 0, 0, true)), HttpStatus.CONFLICT, "TABLE_HAS_FUTURE_RESERVATIONS");
+        assertError(() -> tableService.updateTable(restaurant, busy,
+            new UpdateTableRequest("Main", "T01", 1, 6, false, 0, 0, false)), HttpStatus.CONFLICT, "TABLE_HAS_FUTURE_RESERVATIONS");
+        // shrinking that still fits is fine
+        assertThat(tableService.updateTable(restaurant, busy,
+            new UpdateTableRequest("Main", "T01", 1, 5, false, 2, 1, true)).capacity()).isEqualTo(5);
+        // a table with guests seated right now cannot be resized or disabled
+        assertError(() -> tableService.updateTable(restaurant, seated,
+            new UpdateTableRequest("Main", "T02", 1, 4, false, 0, 0, false)), HttpStatus.CONFLICT, "TABLE_CURRENTLY_OCCUPIED");
+
+        // removing the shift that holds a future booking is blocked; another day's shift can go
+        var bookedShift = scheduleService.addOpeningHour(restaurant,
+            new UpsertOpeningHourRequest(day.getDayOfWeek().getValue(), "Dinner", LocalTime.of(17, 0), LocalTime.of(22, 0)));
+        int otherDay = day.getDayOfWeek().getValue() % 7 + 1;
+        var spareShift = scheduleService.addOpeningHour(restaurant,
+            new UpsertOpeningHourRequest(otherDay, "Lunch", LocalTime.of(10, 0), LocalTime.of(14, 0)));
+        scheduleService.addOpeningHour(restaurant,
+            new UpsertOpeningHourRequest(otherDay, "Dinner", LocalTime.of(17, 0), LocalTime.of(22, 0)));
+        assertError(() -> scheduleService.deleteOpeningHour(restaurant, bookedShift.id()),
+            HttpStatus.CONFLICT, "SHIFT_HAS_FUTURE_RESERVATIONS");
+        scheduleService.deleteOpeningHour(restaurant, spareShift.id());
+    }
+
     // ---------------------------------------------------------------- fixtures
 
+    private static final ZoneId VN = ZoneId.of("Asia/Ho_Chi_Minh");
+
+    private long table(long restaurant, String code, int capacity) {
+        return insert("INSERT INTO dining_table (restaurant_id, area_name, table_code, min_party_size, capacity,"
+            + " is_combinable, pos_x, pos_y, is_active) VALUES (?, 'Main', ?, 1, ?, 0, 0, 0, 1)", restaurant, code, capacity);
+    }
+
+    // a booking from 19:00 to 21:00 on the given day (or starting now for CHECKED_IN), assigned to one table
+    private long reservation(long restaurant, Long customer, long table, LocalDate day, int guests, String status, long deposit) {
+        java.time.ZonedDateTime start = "CHECKED_IN".equals(status)
+            ? java.time.ZonedDateTime.now(VN).minusMinutes(30) : day.atTime(19, 0).atZone(VN);
+        String code = "K4" + UUID.randomUUID().toString().replace("-", "").substring(0, 10);
+        long id = insert("INSERT INTO reservation (restaurant_id, customer_id, booking_code, qr_token, source, contact_name, guest_count,"
+            + " starts_at, ends_at, status, deposit_required_amount) VALUES (?, ?, ?, ?, 'ONLINE', 'Guest', ?, ?, ?, ?, ?)",
+            restaurant, customer, code, code, guests, java.sql.Timestamp.from(start.toInstant()),
+            java.sql.Timestamp.from(start.plusHours(2).toInstant()), status, deposit);
+        jdbc.update("INSERT INTO reservation_table (reservation_id, restaurant_id, table_id) VALUES (?, ?, ?)", id, restaurant, table);
+        return id;
+    }
+
+    private String status(long reservation) {
+        return jdbc.queryForObject("SELECT status FROM reservation WHERE id = ?", String.class, reservation);
+    }
+
+    // same authentication type the API sets for a signed-in user (cookie-session JWT)
     private void actAs(long userId) {
-        AuthenticatedUser principal = new AuthenticatedUser(userId, null, "USER", true);
+        Jwt jwt = Jwt.withTokenValue("test-" + userId).header("alg", "none").subject(String.valueOf(userId)).build();
         SecurityContextHolder.getContext().setAuthentication(
-            new UsernamePasswordAuthenticationToken(principal, null, principal.getAuthorities()));
+            new JwtAuthenticationToken(jwt, List.of(new SimpleGrantedAuthority("ROLE_USER")), String.valueOf(userId)));
     }
 
     private static void assertError(Runnable call, HttpStatus status, String code) {

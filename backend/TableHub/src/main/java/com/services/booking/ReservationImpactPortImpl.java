@@ -2,6 +2,7 @@ package com.services.booking;
 
 import com.entities.Reservation;
 import com.entities.ReservationTable;
+import com.dto.booking.LiveBoardDtos.ReasonRequest;
 import com.repositories.booking.ReservationRepository;
 import com.repositories.booking.ReservationTableRepository;
 import com.services.operations.port.ReservationImpactPort;
@@ -25,15 +26,18 @@ public class ReservationImpactPortImpl implements ReservationImpactPort {
     private final ReservationRepository reservationRepository;
     private final ReservationTableRepository reservationTableRepository;
     private final Clock clock;
+    private final ReservationOperationsService operationsService;
 
     public ReservationImpactPortImpl(
             ReservationRepository reservationRepository,
             ReservationTableRepository reservationTableRepository,
-            Clock clock
+            Clock clock,
+            ReservationOperationsService operationsService
     ) {
         this.reservationRepository = reservationRepository;
         this.reservationTableRepository = reservationTableRepository;
         this.clock = clock;
+        this.operationsService = operationsService;
     }
 
     @Override
@@ -116,5 +120,30 @@ public class ReservationImpactPortImpl implements ReservationImpactPort {
         return upcoming.stream()
                 .filter(r -> BookingTime.toVnZonedDateTime(r.getStartsAt()).toLocalDate().equals(specificDate))
                 .count();
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<ImpactedReservation> listFutureActiveOnDate(Long restaurantId, LocalDate specificDate) {
+        Date now = Date.from(clock.instant());
+        return reservationRepository.findFutureActiveReservationsByRestaurant(restaurantId, now).stream()
+                .filter(r -> BookingTime.toVnZonedDateTime(r.getStartsAt()).toLocalDate().equals(specificDate))
+                .map(r -> new ImpactedReservation(
+                        r.getId(),
+                        r.getBookingCode(),
+                        r.getContactName(),
+                        r.getGuestCount(),
+                        BookingTime.toVnOffsetDateTime(r.getStartsAt()),
+                        r.getStatus(),
+                        r.getDepositRequiredAmount(),
+                        r.getUser() != null ? r.getUser().getId() : null
+                ))
+                .toList();
+    }
+
+    // E05: same path as a manual cancel at the counter (history, board event, full refund request)
+    @Override
+    public void cancelForClosure(Long restaurantId, Long reservationId, String reason) {
+        operationsService.cancelByRestaurant(restaurantId, reservationId, new ReasonRequest(reason));
     }
 }
