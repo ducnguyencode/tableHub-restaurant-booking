@@ -1,9 +1,9 @@
-import { useState, useSyncExternalStore } from 'react';
+import { useRef, useState, useSyncExternalStore } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { api, errorMessage, getSession, payload, subscribeSession } from './api';
 import { money, offerLabel, useCatalog, weekdays } from './catalog';
 import RestaurantMap from './RestaurantMap';
-import { LiveBoard, SpecialSchedules, StaffManagement } from './Operations';
+import { FloorPlanEditor, LiveBoard, SpecialSchedules, StaffManagement } from './Operations';
 
 const statusNames = {
   PENDING_APPROVAL: 'Pending approval', ACTIVE: 'Active', REJECTED: 'Rejected', SUSPENDED: 'Suspended',
@@ -129,14 +129,26 @@ const diningTableFields = [
   text('areaName', 'Dining area', 100, true), text('tableCode', 'Table code', 50, true),
   number('minPartySize', 'Minimum party size', 1, true), number('capacity', 'Capacity', 1, true),
   check('isCombinable', 'Can be combined with another table'),
-  number('posX', 'Floor plan column (0 = left)', 0), number('posY', 'Floor plan row (0 = top)', 0),
 ];
+
+// New tables take the first free cell of an 8-column floor plan; the layout editor moves them afterwards.
+function firstFreeCell(tables) {
+  const taken = new Set(tables.map((table) => table.posX + ':' + table.posY));
+  for (let index = 0; ; index += 1) {
+    const cell = { posX: index % 8, posY: Math.floor(index / 8) };
+    if (!taken.has(cell.posX + ':' + cell.posY)) return cell;
+  }
+}
 
 function RestaurantSetup({ endpoint, pending }) {
   const [shiftRevision, setShiftRevision] = useState(0);
   const [tableRevision, setTableRevision] = useState(0);
   const shifts = useCatalog(endpoint + '/opening-hours', shiftRevision);
   const tables = useCatalog(endpoint + '/tables', tableRevision);
+  // keep the layout editor mounted (and its save message visible) while the table list reloads
+  const loadedTables = useRef(null);
+  if (tables.data) loadedTables.current = { endpoint, data: tables.data };
+  const layoutTables = loadedTables.current?.endpoint === endpoint ? loadedTables.current.data : null;
   return <div className="stack">
     {pending && <p className="muted">Add at least one opening shift and one active table so an administrator can approve the restaurant.</p>}
     <Feedback result={shifts} />
@@ -153,9 +165,11 @@ function RestaurantSetup({ endpoint, pending }) {
         <p>Party size {table.minPartySize}–{table.capacity} · {table.isActive ? 'Active' : 'Inactive'}</p></>}
       additional={(current) => current && <Fields fields={[check('isActive', 'Active table')]} initial={current} />}
       format={(data, form, current) => {
-        const placed = { ...data, posX: data.posX ?? 0, posY: data.posY ?? 0 };
-        return current ? { ...placed, isActive: new FormData(form).has('isActive') } : placed;
+        if (current) return { ...data, posX: current.posX, posY: current.posY, isActive: new FormData(form).has('isActive') };
+        return { ...data, ...firstFreeCell(tables.data) };
       }}
+      onSaved={() => setTableRevision((revision) => revision + 1)} />}
+    {layoutTables && <FloorPlanEditor endpoint={endpoint} tables={layoutTables}
       onSaved={() => setTableRevision((revision) => revision + 1)} />}
     <SpecialSchedules endpoint={endpoint} />
   </div>;

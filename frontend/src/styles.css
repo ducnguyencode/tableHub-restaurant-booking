@@ -168,3 +168,29 @@ label.grow input { width: 100%; }
 @media (max-width: 920px) {
   .board-layout { grid-template-columns: 1fr; }
 }
+
+.closure-impact { border: 1px solid #f0b429; background: #fff8e6; border-radius: 10px; padding: 12px 14px; }
+.closure-impact .rows.compact li { display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; padding: 6px 0; }
+
+.layout-scroll { overflow-x: auto; padding-bottom: 4px; }
+.layout-grid { display: grid; grid-auto-rows: 84px; gap: 6px; min-width: max-content; }
+.layout-cell { border: 1px dashed #d8d1c7; border-radius: 10px; background: #fbf8f4; }
+.layout-cell.target { border-color: #255d75; background: #eef5f8; cursor: pointer; }
+.layout-tile { display: grid; align-content: center; justify-items: center; gap: 0; padding: 4px; min-height: 0;
+  border: 2px solid #c9bfb2; border-radius: 10px; background: #e3f0e6; color: inherit; cursor: grab; z-index: 1; }
+.layout-tile:active { cursor: grabbing; }
+.layout-tile.inactive { background: #ece8e2; opacity: .75; }
+.layout-tile.moved { border-style: dashed; border-color: #b7791f; }
+.layout-tile.picked { border-color: #255d75; box-shadow: 0 0 0 3px #255d7533; }
+.layout-tile small { color: var(--muted); font-size: .72rem; }
+.layout-tile:hover, .layout-tile:focus-visible { background-color: #d5e8da; color: inherit; }
+.layout-tile.inactive:hover { background-color: #e2ddd5; }
+.floor-grid .table-tile { padding: .55rem .6rem; overflow: hidden; }
+.floor-grid .table-tile small { overflow-wrap: anywhere; }
+
+/* phones: actions wrap under the booking, and the floor plan flows instead of keeping room coordinates */
+.booking-rows li > .actions, .waitlist-rows li > .actions { flex-shrink: 1; min-width: 0; }
+@media (max-width: 640px) {
+  .floor-grid { grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)) !important; }
+  .floor-grid > .table-tile { grid-column: auto !important; grid-row: auto !important; }
+}
