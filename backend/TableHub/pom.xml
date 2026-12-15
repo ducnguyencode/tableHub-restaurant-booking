@@ -53,11 +53,7 @@
 			<artifactId>flyway-mysql</artifactId>
 		</dependency>
 
-		<!-- security, realtime, mail, JWT, image storage -->
-		<dependency>
-			<groupId>org.springframework.boot</groupId>
-			<artifactId>spring-boot-starter-security</artifactId>
-		</dependency>
+		<!-- realtime, mail, JWT, image storage -->
 		<dependency>
 			<groupId>org.springframework.boot</groupId>
 			<artifactId>spring-boot-starter-websocket</artifactId>

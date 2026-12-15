@@ -1,11 +1,12 @@
 package com.realtime;
 
-import com.entities.User;
-import com.repositories.UserRepository;
-import com.security.JwtService;
 import com.security.MemberRole;
 import com.security.RestaurantSecurityGuard;
-import io.jsonwebtoken.JwtException;
+import com.services.auth.AuthSessionService;
+import org.springframework.security.core.AuthenticationException;
+import org.springframework.security.oauth2.jwt.Jwt;
+import org.springframework.security.oauth2.jwt.JwtDecoder;
+import org.springframework.security.oauth2.jwt.JwtException;
 import org.springframework.messaging.Message;
 import org.springframework.messaging.MessageChannel;
 import org.springframework.messaging.MessagingException;
@@ -27,14 +28,14 @@ public class StompAuthInterceptor implements ChannelInterceptor {
     private static final Pattern BOARD_TOPIC = Pattern.compile("^/topic/restaurants/(\\d+)/board$");
     private static final String USER_NOTIFICATIONS = "/user/queue/notifications";
 
-    private final JwtService jwtService;
-    private final UserRepository userRepository;
+    private final JwtDecoder jwtDecoder;
+    private final AuthSessionService sessions;
     private final RestaurantSecurityGuard guard;
 
-    public StompAuthInterceptor(JwtService jwtService, UserRepository userRepository,
+    public StompAuthInterceptor(JwtDecoder jwtDecoder, AuthSessionService sessions,
                                 RestaurantSecurityGuard guard) {
-        this.jwtService = jwtService;
-        this.userRepository = userRepository;
+        this.jwtDecoder = jwtDecoder;
+        this.sessions = sessions;
         this.guard = guard;
     }
 
@@ -61,12 +62,10 @@ public class StompAuthInterceptor implements ChannelInterceptor {
             throw new MessagingException("Missing bearer token");
         }
         try {
-            Long userId = jwtService.parseUserId(header.substring(7).trim());
-            User user = userRepository.findById(userId)
-                .filter(u -> "ACTIVE".equalsIgnoreCase(u.getStatus()))
-                .orElseThrow(() -> new MessagingException("Account is not active"));
-            return new StompPrincipal(String.valueOf(user.getId()));
-        } catch (JwtException | IllegalArgumentException e) {
+            // same check as the REST API: signature, issuer, expiry, then the session row must be active
+            Jwt jwt = jwtDecoder.decode(header.substring(7).trim());
+            return new StompPrincipal(String.valueOf(sessions.authenticate(jwt).userId()));
+        } catch (JwtException | AuthenticationException e) {
             throw new MessagingException("Invalid or expired token");
         }
     }

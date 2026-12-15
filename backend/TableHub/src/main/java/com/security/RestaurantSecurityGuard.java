@@ -3,7 +3,9 @@ package com.security;
 import com.common.ApiException;
 import com.repositories.RestaurantMembershipRepository;
 import org.springframework.security.core.Authentication;
+import org.springframework.security.core.GrantedAuthority;
 import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken;
 import org.springframework.stereotype.Component;
 
 import java.util.Optional;
@@ -53,6 +55,16 @@ public class RestaurantSecurityGuard {
         Authentication auth = SecurityContextHolder.getContext().getAuthentication();
         if (auth != null && auth.getPrincipal() instanceof AuthenticatedUser user) {
             return user;
+        }
+        // Primary login flow: AuthSessionService already checked the session and account are active.
+        if (auth instanceof JwtAuthenticationToken jwt && jwt.isAuthenticated()) {
+            try {
+                String role = jwt.getAuthorities().stream().map(GrantedAuthority::getAuthority)
+                    .filter(a -> a.startsWith("ROLE_")).map(a -> a.substring(5)).findFirst().orElse("USER");
+                return new AuthenticatedUser(Long.valueOf(jwt.getName()), null, role, true);
+            } catch (NumberFormatException ignored) {
+                return null;
+            }
         }
         return null;
     }

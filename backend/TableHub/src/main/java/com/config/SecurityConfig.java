@@ -28,8 +28,8 @@ import java.io.IOException;
 import java.util.Arrays;
 import java.util.List;
 
-@Configuration
-@EnableMethodSecurity
+// Disabled: ApiSecurityConfiguration provides the only SecurityFilterChain and PasswordEncoder.
+// Kept for reference while K1 and K2 converge on one auth stack.
 public class SecurityConfig {
 
     @Bean

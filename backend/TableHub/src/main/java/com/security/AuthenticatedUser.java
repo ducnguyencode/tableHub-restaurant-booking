@@ -22,6 +22,14 @@ public class AuthenticatedUser implements UserDetails {
         this.active = "ACTIVE".equalsIgnoreCase(user.getStatus());
     }
 
+    // Used when the request was authenticated by the cookie-session JWT (AuthSessionService).
+    public AuthenticatedUser(Long id, String email, String role, boolean active) {
+        this.id = id;
+        this.email = email;
+        this.role = role == null ? "USER" : role;
+        this.active = active;
+    }
+
     public Long getId() {
         return id;
     }
