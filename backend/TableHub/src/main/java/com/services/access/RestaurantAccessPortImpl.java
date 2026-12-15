@@ -2,6 +2,7 @@ package com.services.access;
 
 import com.common.ApiException;
 import com.entities.Restaurant;
+import com.repositories.RestaurantRepository;
 import com.security.AuthenticatedUser;
 import com.security.MemberRole;
 import com.security.RestaurantSecurityGuard;
@@ -14,16 +15,25 @@ public class RestaurantAccessPortImpl implements RestaurantAccessPort {
 
     private final EntityManager entityManager;
     private final RestaurantSecurityGuard guard;
+    private final RestaurantRepository restaurants;
 
-    public RestaurantAccessPortImpl(EntityManager entityManager, RestaurantSecurityGuard guard) {
+    public RestaurantAccessPortImpl(EntityManager entityManager, RestaurantSecurityGuard guard,
+                                    RestaurantRepository restaurants) {
         this.entityManager = entityManager;
         this.guard = guard;
+        this.restaurants = restaurants;
     }
 
     @Override
     public boolean isRestaurantActive(Long restaurantId) {
         Restaurant restaurant = entityManager.find(Restaurant.class, restaurantId);
         return restaurant != null && "ACTIVE".equalsIgnoreCase(restaurant.getStatus());
+    }
+
+    @Override
+    public void lockRestaurantForUpdate(Long restaurantId) {
+        restaurants.findForUpdate(restaurantId)
+            .orElseThrow(() -> ApiException.notFound("RESTAURANT_NOT_FOUND", "Restaurant not found"));
     }
 
     @Override

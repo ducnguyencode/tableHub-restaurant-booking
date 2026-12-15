@@ -9,6 +9,8 @@ import org.springframework.data.repository.query.Param;
 public interface UserRepository extends JpaRepository<User, Long> {
     Optional<User> findByEmail(String email);
 
+    boolean existsByEmail(String email);
+
     @Query(value = "select * from user where id = :id for update", nativeQuery = true)
     Optional<User> findForUpdate(@Param("id") long id);
 }

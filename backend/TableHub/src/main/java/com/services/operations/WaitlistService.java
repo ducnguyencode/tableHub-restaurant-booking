@@ -7,6 +7,7 @@ import com.entities.User;
 import com.entities.WaitlistEntry;
 import com.repositories.operations.WaitlistEntryRepository;
 import com.services.operations.port.OperationsException;
+import com.services.booking.port.RealtimeBoardEventPort;
 import com.services.operations.port.RestaurantAccessPort;
 import jakarta.persistence.EntityManager;
 import org.springframework.http.HttpStatus;
@@ -26,15 +27,18 @@ public class WaitlistService {
     private final WaitlistEntryRepository waitlistRepository;
     private final EntityManager entityManager;
     private final RestaurantAccessPort accessPort;
+    private final RealtimeBoardEventPort boardEvents;
 
     public WaitlistService(
         WaitlistEntryRepository waitlistRepository,
         EntityManager entityManager,
-        RestaurantAccessPort accessPort
+        RestaurantAccessPort accessPort,
+        RealtimeBoardEventPort boardEvents
     ) {
         this.waitlistRepository = waitlistRepository;
         this.entityManager = entityManager;
         this.accessPort = accessPort;
+        this.boardEvents = boardEvents;
     }
 
     @Transactional(readOnly = true)
@@ -82,7 +86,9 @@ public class WaitlistService {
         entry.setNote(req.note());
         entry.setCreatedAt(new Date());
 
-        return WaitlistResponse.from(waitlistRepository.save(entry));
+        WaitlistEntry saved = waitlistRepository.save(entry);
+        boardEvents.publishBoardUpdated(restaurantId, "WAITLIST_ADDED", null);
+        return WaitlistResponse.from(saved);
     }
 
     @Transactional
@@ -94,7 +100,9 @@ public class WaitlistService {
         }
         entry.setStatus("CALLED");
         entry.setCalledAt(new Date());
-        return WaitlistResponse.from(waitlistRepository.save(entry));
+        WaitlistEntry saved = waitlistRepository.save(entry);
+        boardEvents.publishBoardUpdated(restaurantId, "WAITLIST_CALLED", null);
+        return WaitlistResponse.from(saved);
     }
 
     @Transactional
@@ -104,10 +112,18 @@ public class WaitlistService {
         if (!"WAITING".equalsIgnoreCase(entry.getStatus()) && !"CALLED".equalsIgnoreCase(entry.getStatus())) {
             throw new OperationsException(HttpStatus.CONFLICT, "INVALID_WAITLIST_STATUS", "Waitlist entry is no longer active");
         }
+        // the reservation must exist and belong to the same restaurant (no cross-restaurant linking)
+        Reservation reservation = entityManager.find(Reservation.class, req.seatedReservationId());
+        if (reservation == null || !restaurantId.equals(reservation.getRestaurant().getId())) {
+            throw new OperationsException(HttpStatus.NOT_FOUND, "RESERVATION_NOT_FOUND",
+                "Reservation not found in this restaurant");
+        }
         entry.setStatus("SEATED");
-        entry.setReservation(entityManager.getReference(Reservation.class, req.seatedReservationId()));
+        entry.setReservation(reservation);
         entry.setSeatedAt(new Date());
-        return WaitlistResponse.from(waitlistRepository.save(entry));
+        WaitlistEntry saved = waitlistRepository.save(entry);
+        boardEvents.publishBoardUpdated(restaurantId, "WAITLIST_SEATED", reservation.getId());
+        return WaitlistResponse.from(saved);
     }
 
     @Transactional
@@ -118,7 +134,9 @@ public class WaitlistService {
             throw new OperationsException(HttpStatus.CONFLICT, "INVALID_WAITLIST_STATUS", "Cannot skip entry in current status");
         }
         entry.setStatus("SKIPPED");
-        return WaitlistResponse.from(waitlistRepository.save(entry));
+        WaitlistEntry saved = waitlistRepository.save(entry);
+        boardEvents.publishBoardUpdated(restaurantId, "WAITLIST_SKIPPED", null);
+        return WaitlistResponse.from(saved);
     }
 
     private WaitlistEntry getEntryOrThrow(Long restaurantId, Long entryId) {

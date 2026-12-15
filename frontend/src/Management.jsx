@@ -3,6 +3,7 @@ import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { api, errorMessage, getSession, payload, subscribeSession } from './api';
 import { money, offerLabel, useCatalog, weekdays } from './catalog';
 import RestaurantMap from './RestaurantMap';
+import { LiveBoard, SpecialSchedules, StaffManagement } from './Operations';
 
 const statusNames = {
   PENDING_APPROVAL: 'Pending approval', ACTIVE: 'Active', REJECTED: 'Rejected', SUSPENDED: 'Suspended',
@@ -128,6 +129,7 @@ const diningTableFields = [
   text('areaName', 'Dining area', 100, true), text('tableCode', 'Table code', 50, true),
   number('minPartySize', 'Minimum party size', 1, true), number('capacity', 'Capacity', 1, true),
   check('isCombinable', 'Can be combined with another table'),
+  number('posX', 'Floor plan column (0 = left)', 0), number('posY', 'Floor plan row (0 = top)', 0),
 ];
 
 function RestaurantSetup({ endpoint, pending }) {
@@ -150,8 +152,12 @@ function RestaurantSetup({ endpoint, pending }) {
       describe={(table) => <><strong>{table.tableCode} · {table.areaName}</strong>
         <p>Party size {table.minPartySize}–{table.capacity} · {table.isActive ? 'Active' : 'Inactive'}</p></>}
       additional={(current) => current && <Fields fields={[check('isActive', 'Active table')]} initial={current} />}
-      format={(data, form, current) => current ? { ...data, isActive: new FormData(form).has('isActive') } : data}
+      format={(data, form, current) => {
+        const placed = { ...data, posX: data.posX ?? 0, posY: data.posY ?? 0 };
+        return current ? { ...placed, isActive: new FormData(form).has('isActive') } : placed;
+      }}
       onSaved={() => setTableRevision((revision) => revision + 1)} />}
+    <SpecialSchedules endpoint={endpoint} />
   </div>;
 }
 
@@ -413,10 +419,16 @@ export function RestaurantWorkspace() {
 function Workspace({ id }) {
   const [revision, setRevision] = useState(0);
   const [status, setStatus] = useState({});
-  const [tab, setTab] = useState('profile');
+  const [chosenTab, setTab] = useState(null);
   const restaurants = useCatalog('/management/restaurants', revision);
   const record = restaurants.data?.find((entry) => String(entry.id) === id);
   const owner = record?.memberRole === 'OWNER';
+  // the live board needs an approved restaurant; until then owners start on the profile
+  const tabs = owner
+    ? [['profile', 'Profile'], ['setup', 'Opening hours and tables'], ['board', 'Live board'], ['staff', 'Staff'],
+      ['images', 'Photos'], ['menu', 'Menu and offers']]
+    : [['board', 'Live board'], ['menu', 'Menu']];
+  const tab = chosenTab ?? (owner && record?.status !== 'ACTIVE' ? 'profile' : 'board');
   const brands = useCatalog(owner ? '/management/brands' : null);
   const endpoint = '/management/restaurants/' + encodeURIComponent(id);
   const refresh = () => setRevision((value) => value + 1);
@@ -447,16 +459,17 @@ function Workspace({ id }) {
       {status.message && <p role="status">{status.message}</p>}
       {owner && record.status === 'REJECTED' && <div><button disabled={status.working} onClick={resubmit}>Resubmit for review</button></div>}
       <nav className="actions" aria-label="Restaurant management">
-        {(owner ? [['profile', 'Profile'], ['setup', 'Opening hours and tables'], ['images', 'Photos'], ['menu', 'Menu and offers']] :
-          [['menu', 'Menu']]).map(([key, label]) => <button key={key} type="button"
-            className={tab === key || !owner ? '' : 'secondary'} aria-pressed={tab === key || !owner} onClick={() => setTab(key)}>{label}</button>)}
+        {tabs.map(([key, label]) => <button key={key} type="button"
+            className={tab === key ? '' : 'secondary'} aria-pressed={tab === key} onClick={() => setTab(key)}>{label}</button>)}
       </nav>
       {owner && tab === 'profile' && <><Feedback result={brands} />
         {brands.data && <RestaurantForm key={revision} restaurant={record} brands={brands.data}
           onSaved={() => { setStatus({ message: 'Profile saved.' }); refresh(); }} />}</>}
       {owner && tab === 'images' && <ImageManagement endpoint={endpoint} images={record.images} refresh={refresh} />}
       {owner && tab === 'setup' && <RestaurantSetup endpoint={endpoint} pending={record.status === 'PENDING_APPROVAL'} />}
-      {(tab === 'menu' || !owner) && <MenuManagement endpoint={endpoint} owner={owner} />}
+      {tab === 'board' && <LiveBoard endpoint={endpoint} restaurantId={record.id} />}
+      {owner && tab === 'staff' && <StaffManagement endpoint={endpoint} />}
+      {tab === 'menu' && <MenuManagement endpoint={endpoint} owner={owner} />}
     </>}
   </section>;
 }

@@ -5,6 +5,7 @@ import com.entities.DiningTable;
 import com.entities.Restaurant;
 import com.repositories.operations.DiningTableRepository;
 import com.services.operations.port.OperationsException;
+import com.services.booking.port.RealtimeBoardEventPort;
 import com.services.operations.port.ReservationImpactPort;
 import com.services.operations.port.RestaurantAccessPort;
 import jakarta.persistence.EntityManager;
@@ -22,13 +23,16 @@ public class DiningTableService {
     private final EntityManager entityManager;
     private final RestaurantAccessPort accessPort;
     private final ReservationImpactPort reservationImpactPort;
+    private final RealtimeBoardEventPort boardEvents;
 
     public DiningTableService(
         DiningTableRepository tableRepository,
         EntityManager entityManager,
         RestaurantAccessPort accessPort,
-        ReservationImpactPort reservationImpactPort
+        ReservationImpactPort reservationImpactPort,
+        RealtimeBoardEventPort boardEvents
     ) {
+        this.boardEvents = boardEvents;
         this.tableRepository = tableRepository;
         this.entityManager = entityManager;
         this.accessPort = accessPort;
@@ -78,7 +82,9 @@ public class DiningTableService {
         table.setPosY(req.posY() != null ? req.posY() : 0);
         table.setIsActive(true);
 
-        return TableResponse.from(tableRepository.save(table));
+        TableResponse created = TableResponse.from(tableRepository.save(table));
+        boardEvents.publishBoardUpdated(restaurantId, "TABLE_CREATED", null);
+        return created;
     }
 
     @Transactional(isolation = Isolation.READ_COMMITTED)
@@ -152,7 +158,9 @@ public class DiningTableService {
         if (req.posY() != null) table.setPosY(req.posY());
         table.setIsActive(req.isActive());
 
-        return TableResponse.from(tableRepository.save(table));
+        TableResponse updated = TableResponse.from(tableRepository.save(table));
+        boardEvents.publishBoardUpdated(restaurantId, "TABLE_UPDATED", null);
+        return updated;
     }
 
     private void requireOwner(Long restaurantId) {

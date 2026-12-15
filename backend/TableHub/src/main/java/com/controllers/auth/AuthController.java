@@ -14,7 +14,7 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
-@RestController
+// Disabled: the cookie-session flow in UserLoginController owns /api/v1/auth (see README, auth section).
 @RequestMapping("/api/v1/auth")
 public class AuthController {
 
