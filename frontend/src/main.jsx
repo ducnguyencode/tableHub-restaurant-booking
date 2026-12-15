@@ -11,6 +11,7 @@ import './styles.css';
 const Management = lazy(() => import('./Management').then((module) => ({ default: module.Management })));
 const RestaurantRegistration = lazy(() => import('./Management').then((module) => ({ default: module.RestaurantRegistration })));
 const RestaurantWorkspace = lazy(() => import('./Management').then((module) => ({ default: module.RestaurantWorkspace })));
+const AcceptInvitation = lazy(() => import('./Operations').then((module) => ({ default: module.AcceptInvitation })));
 const AdminHome = lazy(() => import('./AdminHome'));
 const Profile = lazy(() => import('./Profile'));
 
@@ -31,6 +32,7 @@ createRoot(document.getElementById('root')).render(
           <Route path="login" element={<Login />} />
           <Route path="profile" element={<Profile />} />
           <Route path="register" element={<Register />} />
+          <Route path="invitations/:token/accept" element={<AcceptInvitation />} />
           <Route path="*" element={<NotFound />} />
         </Route>
         <Route path="management" element={<Layout section="management" />}>
