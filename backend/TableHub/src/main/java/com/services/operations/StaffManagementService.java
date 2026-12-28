@@ -103,7 +103,8 @@ public class StaffManagementService {
         return InvitationResponse.from(saved);
     }
 
-    @Transactional
+    // noRollbackFor: an expired invitation must stay marked EXPIRED even though the request fails
+    @Transactional(noRollbackFor = OperationsException.class)
     public MemberResponse acceptInvitation(String rawToken) {
         Long currentUserId = accessPort.getCurrentUserId();
         StaffInvitation invitation = invitationRepository.findByTokenHash(sha256(rawToken))
@@ -119,6 +120,14 @@ public class StaffManagementService {
             throw new OperationsException(HttpStatus.GONE, "INVITATION_EXPIRED", "Invitation has expired (48-hour limit)");
         }
 
+        // the link alone is not enough: the signed-in account must own the invited address
+        User currentUser = entityManager.find(User.class, currentUserId);
+        if (currentUser == null || currentUser.getEmail() == null
+            || !currentUser.getEmail().trim().equalsIgnoreCase(invitation.getEmail().trim())) {
+            throw new OperationsException(HttpStatus.FORBIDDEN, "INVITATION_EMAIL_MISMATCH",
+                "This invitation was sent to a different email address");
+        }
+
         Long restaurantId = invitation.getRestaurant().getId();
         RestaurantMember member = memberRepository
             .findByRestaurantIdAndUserId(restaurantId, currentUserId)
@@ -130,7 +139,11 @@ public class StaffManagementService {
                 return m;
             });
 
-        member.setMemberRole(invitation.getInvitedRole());
+        // a STAFF invitation never demotes someone who is already an active owner
+        boolean activeOwner = "ACTIVE".equalsIgnoreCase(member.getStatus()) && "OWNER".equalsIgnoreCase(member.getMemberRole());
+        if (!activeOwner) {
+            member.setMemberRole(invitation.getInvitedRole());
+        }
         member.setStatus("ACTIVE");
 
         RestaurantMember savedMember = memberRepository.save(member);

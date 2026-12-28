@@ -13,7 +13,6 @@ import com.services.notification.NotificationService;
 import com.services.user.UserService;
 import jakarta.validation.Valid;
 import org.springframework.http.ResponseEntity;
-import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -39,26 +38,25 @@ public class MeController {
         this.notificationService = notificationService;
     }
 
-    @GetMapping
-    public ResponseEntity<ProfileResponse> me(@AuthenticationPrincipal AuthenticatedUser user) {
+    // GET and PATCH /api/v1/me are served by UserProfileController.
+    public ResponseEntity<ProfileResponse> me(AuthenticatedUser user) {
         return ResponseEntity.ok(userService.getProfile(user.getId()));
     }
 
-    @PatchMapping
-    public ResponseEntity<ProfileResponse> update(@AuthenticationPrincipal AuthenticatedUser user,
+    public ResponseEntity<ProfileResponse> update(AuthenticatedUser user,
                                                   @Valid @RequestBody UpdateProfileRequest request) {
         return ResponseEntity.ok(userService.updateProfile(user.getId(), request));
     }
 
     @PatchMapping("/password")
-    public ResponseEntity<Void> changePassword(@AuthenticationPrincipal AuthenticatedUser user,
+    public ResponseEntity<Void> changePassword(AuthenticatedUser user,
                                                @Valid @RequestBody ChangePasswordRequest request) {
         userService.changePassword(user.getId(), request);
         return ResponseEntity.noContent().build();
     }
 
     @PostMapping("/devices")
-    public ResponseEntity<Void> registerDevice(@AuthenticationPrincipal AuthenticatedUser user,
+    public ResponseEntity<Void> registerDevice(AuthenticatedUser user,
                                                @Valid @RequestBody RegisterDeviceRequest request) {
         deviceService.register(user.getId(), request);
         return ResponseEntity.noContent().build();
@@ -66,7 +64,7 @@ public class MeController {
 
     @GetMapping("/notifications")
     public ResponseEntity<PageResponse<NotificationResponse>> notifications(
-        @AuthenticationPrincipal AuthenticatedUser user,
+        AuthenticatedUser user,
         @RequestParam(defaultValue = "false") boolean unreadOnly,
         @RequestParam(defaultValue = "0") int page,
         @RequestParam(defaultValue = "20") int size) {
@@ -75,7 +73,7 @@ public class MeController {
 
     @PatchMapping("/notifications")
     public ResponseEntity<Map<String, Integer>> markNotificationsRead(
-        @AuthenticationPrincipal AuthenticatedUser user,
+        AuthenticatedUser user,
         @RequestBody MarkNotificationsReadRequest request) {
         return ResponseEntity.ok(Map.of("updated", notificationService.markRead(user.getId(), request)));
     }

@@ -40,6 +40,8 @@ public final class StaffDtos {
         Long id,
         Long restaurantId,
         Long userId,
+        String fullName,
+        String email,
         String memberRole,
         String status,
         OffsetDateTime createdAt
@@ -49,6 +51,8 @@ public final class StaffDtos {
                 m.getId(),
                 m.getRestaurant() != null ? m.getRestaurant().getId() : null,
                 m.getUser() != null ? m.getUser().getId() : null,
+                m.getUser() != null ? m.getUser().getFullName() : null,
+                m.getUser() != null ? m.getUser().getEmail() : null,
                 m.getMemberRole(),
                 m.getStatus(),
                 toOffsetDateTime(m.getCreatedAt())

@@ -1,9 +1,7 @@
 package com.repositories.operations;
 
 import com.entities.DiningTable;
-import jakarta.persistence.LockModeType;
 import org.springframework.data.jpa.repository.JpaRepository;
-import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
@@ -20,8 +18,7 @@ public interface DiningTableRepository extends JpaRepository<DiningTable, Long> 
 
     long countByRestaurantIdAndIsActiveTrue(Long restaurantId);
 
-    @Lock(LockModeType.PESSIMISTIC_WRITE)
-    @Query("SELECT t FROM DiningTable t WHERE t.id = :id AND t.restaurant.id = :restaurantId")
+    @Query(value = "select * from dining_table where id = :id and restaurant_id = :restaurantId for update", nativeQuery = true)
     Optional<DiningTable> findByIdAndRestaurantIdForUpdate(
         @Param("id") Long id,
         @Param("restaurantId") Long restaurantId

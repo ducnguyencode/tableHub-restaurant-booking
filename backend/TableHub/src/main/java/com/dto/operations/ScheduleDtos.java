@@ -1,5 +1,8 @@
 package com.dto.operations;
 
+import com.services.operations.port.ReservationImpactPort;
+import java.util.List;
+
 import com.entities.OpeningHour;
 import com.entities.SpecialSchedule;
 import jakarta.validation.constraints.*;
@@ -60,7 +63,16 @@ public final class ScheduleDtos {
         LocalTime closesAt,
         @NotNull Boolean forceDeposit,
         @Min(0) Long depositOverridePerGuest,
-        @Size(max = 255) String note
+        @Size(max = 255) String note,
+        // E05: true = cancel the future bookings on a closed date, refund deposits and notify guests
+        Boolean cancelAffectedReservations
+    ) {}
+
+    public record ClosureImpactResponse(
+        LocalDate specificDate,
+        int reservationCount,
+        long totalDeposit,
+        List<ReservationImpactPort.ImpactedReservation> reservations
     ) {}
 
     public record SpecialScheduleResponse(

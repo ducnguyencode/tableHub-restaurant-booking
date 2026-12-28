@@ -8,6 +8,8 @@ public interface RestaurantAccessPort {
 
     boolean isRestaurantActive(Long restaurantId);
 
+    void lockRestaurantForUpdate(Long restaurantId);
+
     boolean isUserOwner(Long restaurantId, Long userId);
 
     boolean isUserStaffOrOwner(Long restaurantId, Long userId);

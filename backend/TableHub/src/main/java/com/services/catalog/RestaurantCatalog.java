@@ -176,6 +176,9 @@ public class RestaurantCatalog {
     @Transactional
     public Management create(Principal principal, Profile input) {
         User actor = access.user(principal);
+        if (!"USER".equals(actor.getPlatformRole())) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Use a customer account to register a restaurant.");
+        }
         Restaurant restaurant = new Restaurant();
         restaurant.setCreatedAt(new Date());
         restaurant.setStatus("PENDING_APPROVAL");

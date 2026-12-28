@@ -182,6 +182,10 @@ public class OnlineBookingService {
             throw new BookingException(
                     HttpStatus.FORBIDDEN, "ACCOUNT_LOCKED", "Account is locked and cannot create reservations");
         }
+        if (!"USER".equals(customer.getPlatformRole())) {
+            throw new BookingException(
+                    HttpStatus.FORBIDDEN, "CUSTOMER_REQUIRED", "Use a customer account to book a table.");
+        }
 
         enforceCustomerAntiSpam(customer.getId(), reqStartDate, reqEndDate, nowDate);
 
