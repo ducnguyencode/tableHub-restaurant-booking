@@ -23,7 +23,7 @@ function RestaurantCard({ restaurant }) {
         <h3>{restaurant.name}</h3>
         <p>{restaurant.address}</p>
         <div className="card-bottom"><Price restaurant={restaurant} />
-          {restaurant.reviewCount > 0 && <span>★ {restaurant.avgRating} ({restaurant.reviewCount})</span>}
+          {restaurant.reviewCount > 0 && <span>{restaurant.avgRating} · {restaurant.reviewCount} reviews</span>}
         </div>
       </div>
     </Link>
@@ -101,7 +101,8 @@ export function Discovery() {
   return <>
     <section className="hero">
       <div className="container hero-inner">
-        <h1>Find a restaurant.<br />Book a table that suits you.</h1>
+        <h1>Restaurants</h1>
+        <p className="hero-lead">Search by name, city, or cuisine, then open a restaurant to see available times.</p>
         <form key={query.toString()} className="search panel" onSubmit={apply}>
           <div className="search-main">
             <label>Find a restaurant<input name="q" placeholder="Restaurant, cuisine or address" defaultValue={query.get('q') || ''} /></label>
@@ -141,7 +142,11 @@ export function Discovery() {
         </p>}</div>
         <button className="secondary" onClick={() => setMap(!map)} aria-pressed={map}>{map ? 'Hide map' : 'Show map'}</button>
       </div>
-      {results.loading && <p role="status">Loading restaurants…</p>}
+      {results.loading && <div className="restaurant-grid" role="status" aria-label="Loading restaurants">
+        {[0, 1, 2].map((item) => <div key={item} className="restaurant-card skeleton-row">
+          <div className="card-link"><div className="cover" /><div className="card-text"><span className="skeleton-line" /><span className="skeleton-line short" /></div></div>
+        </div>)}
+      </div>}
       {results.error && <p role="alert" className="error">{results.error}</p>}
       {map && <RestaurantMap restaurants={records} center={center} />}
       {results.data && !records.length && <p>No restaurants match your search.</p>}
@@ -175,7 +180,7 @@ export function RestaurantDetails() {
         <p className="kicker">{[restaurant.brand?.name, restaurant.cuisineType].filter(Boolean).join(' · ')}</p>
         <h1>{restaurant.name}</h1>
         <p>{[restaurant.address, restaurant.district, restaurant.city].filter(Boolean).join(', ')}</p>
-        <p><Price restaurant={restaurant} />{restaurant.reviewCount > 0 && ' · ★ ' + restaurant.avgRating + ' (' + restaurant.reviewCount + ')'}</p>
+        <p><Price restaurant={restaurant} />{restaurant.reviewCount > 0 && ' · ' + restaurant.avgRating + ' · ' + restaurant.reviewCount + ' reviews'}</p>
         {phone && <p><a href={'tel:' + phone}>{phone}</a></p>}
         {description && <p className="description">{description}</p>}
       </div>
