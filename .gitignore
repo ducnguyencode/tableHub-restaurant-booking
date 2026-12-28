@@ -46,6 +46,7 @@ node_modules/
 frontend/dist/
 frontend/dist-ssr/
 frontend/.vite/
+.vite/
 *.local
 npm-debug.log*
 yarn-debug.log*
